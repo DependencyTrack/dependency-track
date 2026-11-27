@@ -71,6 +71,8 @@ RUN mkdir -p ${APP_DIR} ${DATA_DIR} \
     \
     # Install curl for health check
     && apt-get -yqq update \
+    # Pull in security fixes released after the base image was built
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -yqq \
     && DEBIAN_FRONTEND=noninteractive apt-get install -yqq --no-install-recommends curl tini \
     && rm -rf /var/lib/apt/lists/*
 

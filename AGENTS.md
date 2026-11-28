@@ -39,6 +39,11 @@ e.g. `make lint BASE_REF=upstream/5.1.x AGENT=1`.
   for hypothetical future needs.
 * **Throughput over latency:** batch to minimize network round trips,
   and avoid per-record hot paths that issue one query, request, or message at a time.
+* **Scale:** observed deployments reach 100k projects and tens of millions of components.
+  BOMs reach 200 MB uncompressed in extreme cases, though most are far smaller.
+  Check designs that touch this data, or data that grows with it, against these numbers,
+  including the write cost of new indexes and columns.
+  Configuration and other hand-maintained data stays small.
 * **Strong consistency:** the default.
   Eventual consistency only when the use case demands it and the trade-off is documented.
 * **Loose coupling:** reach across module boundaries through well-defined APIs, not by importing internals.

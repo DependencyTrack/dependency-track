@@ -76,6 +76,13 @@ The system processes large volumes of components, vulnerabilities, and analyses.
 for throughput. Batch work, minimize network round trips, and avoid per-record hot paths
 that issue one query, request, or message at a time.
 
+### Design for observed scale
+
+Observed deployments reach 100k projects and tens of millions of components. BOMs reach
+200 MB uncompressed in extreme cases, though most are far smaller. Check designs that
+touch this data, or data that grows with it, against these numbers, including the write
+cost of new indexes and columns. Configuration and other hand-maintained data stays small.
+
 ### Strong consistency by default
 
 Default to strong consistency. Eventual consistency is acceptable only when the use case

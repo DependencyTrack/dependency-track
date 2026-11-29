@@ -39,7 +39,7 @@ on:
         type: string
         required: false
         default: ""
-        description: "Override the derived app-version (e.g. 5.0.0 or 5.0.0-rc.1). Leave empty to use the derived snapshot tag (e.g. 5-snapshot)."
+        description: "Override the derived app-version (e.g. 5.0.0 or 5.0.0-rc.1). Leave empty to use the derived snapshot tag (e.g. 5-snapshot, or 5.1-snapshot on release branch 5.1.x)."
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -52,7 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      major: ${{ steps.parse.outputs.major }}
+      snapshot-version: ${{ steps.parse.outputs.snapshot-version }}
+      release-branch: ${{ steps.parse.outputs.release-branch }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
@@ -63,8 +64,13 @@ jobs:
         id: parse
         run: |-
           VERSION=$(yq -p xml -oy '.project.version' pom.xml)
-          MAJOR="${VERSION%%.*}"
-          echo "major=${MAJOR}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_NAME" =~ ^([0-9]+\.[0-9]+)\.x$ ]]; then
+            echo "snapshot-version=${BASH_REMATCH[1]}-snapshot" >> "$GITHUB_OUTPUT"
+            echo "release-branch=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "snapshot-version=${VERSION%%.*}-snapshot" >> "$GITHUB_OUTPUT"
+            echo "release-branch=false" >> "$GITHUB_OUTPUT"
+          fi
 
   call-build:
     name: Build
@@ -72,8 +78,8 @@ jobs:
       - read-version
     uses: $/.github/workflows/_meta-build.yaml
     with:
-      app-version: ${{ inputs.app-version || format('{0}-snapshot', needs.read-version.outputs.major) }}
-      publish-container: ${{ github.ref_name == 'main' || startsWith(github.ref_name, 'feature-') }}
+      app-version: ${{ inputs.app-version || needs.read-version.outputs.snapshot-version }}
+      publish-container: ${{ github.ref_name == 'main' || startsWith(github.ref_name, 'feature-') || needs.read-version.outputs.release-branch == 'true' }}
       ref-name: ${{ github.ref_name }}
     permissions:
       artifact-metadata: write # Required to create the artifact storage record.

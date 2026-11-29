@@ -121,15 +121,17 @@ After v4 EOL, `:latest` advances across the major boundary in one pull.
 
 ### v5 tags
 
-| Tag           | Resolves to                    |
-|---------------|--------------------------------|
-| `:5.x.y`      | Exact v5 release. Immutable.   |
-| `:5.x.y-rc.N` | Exact RC. Immutable.           |
-| `:5-snapshot` | v5 `main` nightly              |
-| `:latest`     | See [`:latest`](#latest).      |
+| Tag             | Resolves to                                         |
+|-----------------|-----------------------------------------------------|
+| `:5.x.y`        | Exact v5 release. Immutable.                        |
+| `:5.x.y-rc.N`   | Exact RC. Immutable.                                |
+| `:5-snapshot`   | v5 `main` nightly                                   |
+| `:5.x-snapshot` | v5 `5.x.x` release branch nightly. API server only. |
+| `:latest`       | See [`:latest`](#latest).                           |
 
-No floating major (`:5`) or minor (`:5.0`) tags are published. This matches v4's tagging surface and steers operators
-toward digest or exact-version pins (see [Pin recommendations](#pin-recommendations)).
+No floating major (`:5`) or minor (`:5.0`) release tags are published.
+This matches v4's tagging surface and steers operators toward digest or exact-version pins
+(see [Pin recommendations](#pin-recommendations)).
 
 ## Pin recommendations
 

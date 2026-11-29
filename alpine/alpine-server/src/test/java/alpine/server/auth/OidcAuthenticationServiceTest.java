@@ -141,27 +141,25 @@ public class OidcAuthenticationServiceTest {
     }
 
     @Test
-    public void authenticateShouldAuthenticateExistingUserWithUserInfo() throws Exception {
-        OidcUser existingUser;
+    public void authenticateShouldThrowWhenOnlyAccessTokenIsProvided() throws Exception {
         try (final var qm = new AlpineQueryManager()) {
-            existingUser = new OidcUser();
+            final var existingUser = new OidcUser();
             existingUser.setUsername("username");
             existingUser.setSubjectIdentifier("subject");
-            existingUser = qm.persist(existingUser);
+            qm.persist(existingUser);
         }
 
         final var profile = new OidcProfile();
-        profile.setSubject(existingUser.getSubjectIdentifier());
-        profile.setUsername(existingUser.getUsername());
+        profile.setSubject("subject");
+        profile.setUsername("username");
         when(userInfoAuthenticatorMock.authenticate(eq(ACCESS_TOKEN), any(OidcProfileCreator.class))).thenReturn(profile);
 
-        final var authService = new OidcAuthenticationService(defaultConfig(), oidcConfigurationMock, null, userInfoAuthenticatorMock, null, ACCESS_TOKEN);
+        final var authService = new OidcAuthenticationService(defaultConfig(), oidcConfigurationMock, idTokenAuthenticatorMock, userInfoAuthenticatorMock, null, ACCESS_TOKEN);
 
-        final var authenticatedUser = (OidcUser) authService.authenticate();
-        assertThat(authenticatedUser.getId()).isEqualTo(existingUser.getId());
-        assertThat(authenticatedUser.getUsername()).isEqualTo(existingUser.getUsername());
-        assertThat(authenticatedUser.getTeams()).isNullOrEmpty();
-        assertThat(authenticatedUser.getEmail()).isNull();
+        Assertions.assertThatExceptionOfType(AlpineAuthenticationException.class)
+                .isThrownBy(authService::authenticate)
+                .satisfies(exception -> assertThat(exception.getCauseType())
+                        .isEqualTo(AlpineAuthenticationException.CauseType.INVALID_CREDENTIALS));
     }
 
     @Test
@@ -266,6 +264,32 @@ public class OidcAuthenticationServiceTest {
         assertThat(provisionedUser.getTeams()).hasSize(1);
         assertThat(provisionedUser.getTeams().get(0).getName()).isEqualTo("teamName");
         assertThat(provisionedUser.getEmail()).isEqualTo("username@example.com");
+    }
+
+    @Test
+    public void authenticateShouldThrowWhenUserInfoSubjectDiffersFromIdTokenSubject() throws Exception {
+        final Config config = configWith(Map.of(
+                AlpineConfigKeys.OIDC_USER_PROVISIONING, "true",
+                AlpineConfigKeys.OIDC_TEAM_SYNCHRONIZATION, "true",
+                AlpineConfigKeys.OIDC_TEAMS_CLAIM, "groups"));
+
+        final var idTokenProfile = new OidcProfile();
+        idTokenProfile.setSubject("subject");
+        idTokenProfile.setUsername("username");
+        when(idTokenAuthenticatorMock.authenticate(eq(ID_TOKEN), any(OidcProfileCreator.class))).thenReturn(idTokenProfile);
+
+        final var userInfoProfile = new OidcProfile();
+        userInfoProfile.setSubject("otherSubject");
+        userInfoProfile.setUsername("otherUsername");
+        userInfoProfile.setGroups(List.of("groupName"));
+        when(userInfoAuthenticatorMock.authenticate(eq(ACCESS_TOKEN), any(OidcProfileCreator.class))).thenReturn(userInfoProfile);
+
+        final var authService = new OidcAuthenticationService(config, oidcConfigurationMock, idTokenAuthenticatorMock, userInfoAuthenticatorMock, ID_TOKEN, ACCESS_TOKEN);
+
+        Assertions.assertThatExceptionOfType(AlpineAuthenticationException.class)
+                .isThrownBy(authService::authenticate)
+                .satisfies(exception -> assertThat(exception.getCauseType())
+                        .isEqualTo(AlpineAuthenticationException.CauseType.INVALID_CREDENTIALS));
     }
 
     @Test
@@ -596,7 +620,7 @@ public class OidcAuthenticationServiceTest {
         final OidcProfile userInfoProfile = customizer.createProfile(
                 new ClaimsSet(new JSONObject(Map.ofEntries(
                         Map.entry("sub", "subject"),
-                        Map.entry(USERNAME_CLAIM_NAME, "username"),
+                        Map.entry(USERNAME_CLAIM_NAME, "otherUsername"),
                         Map.entry("groups", List.of("groupName"))))));
         assertThat(idTokenProfile.getGroups()).isNull();
 

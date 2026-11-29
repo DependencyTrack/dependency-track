@@ -45,12 +45,6 @@ User-facing documentation is rendered at <https://dependencytrack.github.io/docs
 2. [Contribution guidelines](CONTRIBUTING.md)
 3. [Developer guide](DEVELOPING.md)
 
-## Community
-
-Dependency-Track is an open source project maintained by a community of contributors.
-Join the [monthly community meeting](https://github.com/DependencyTrack/community#community-meetings)
-to hear project updates, ask questions, and meet other users and maintainers.
-
 ## See also
 
 * [frontend](https://github.com/DependencyTrack/frontend): Frontend repository

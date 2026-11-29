@@ -81,6 +81,18 @@ jobs:
           TESTCONTAINERS_REUSE_ENABLE: "true"
         run: make test
 
+      - name: Annotate test failures
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # tag=v6.7.1
+        with:
+          report_paths: '**/target/surefire-reports/TEST-*.xml'
+          exclude_sources: '/target/'
+          annotate_only: true
+          detailed_summary: true
+          failed_summary_logs: true
+          verbose_summary: false
+          module_reports: '^(.+?)/target/'
+
       - name: Save Maven repository
         if: ${{ !cancelled() && github.event_name == 'push' && steps.restore-maven-repository.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # tag=v6.1.0

@@ -199,8 +199,8 @@ jobs:
           IMAGE: ${{ matrix.name }}
         run: |-
           shopt -s nocasematch
-          if [[ ! "$APP_VERSION" =~ ^([0-9]+-snapshot|[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?(\+[A-Za-z0-9.]+)?)$ ]]; then
-            echo "::error::app-version must be '<major>-snapshot' or a semver version, got: '${APP_VERSION}'"
+          if [[ ! "$APP_VERSION" =~ ^([0-9]+(\.[0-9]+)?-snapshot|[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?(\+[A-Za-z0-9.]+)?)$ ]]; then
+            echo "::error::app-version must be '<major>[.<minor>]-snapshot' or a semver version, got: '${APP_VERSION}'"
             exit 1
           fi
           if [[ ! "$REF_NAME" =~ ^[a-zA-Z0-9_][a-zA-Z0-9._/-]{0,127}$ ]]; then

@@ -25,7 +25,7 @@ import org.dependencytrack.api.v2.model.ListLicensesResponseItem;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.common.pagination.Page;
 import org.dependencytrack.model.License;
-import org.dependencytrack.persistence.jdbi.ComponentDao;
+import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.query.ListComponentLicensesQuery;
 import org.dependencytrack.resources.AbstractApiResource;
 
@@ -52,19 +52,19 @@ public class LicensesResource extends AbstractApiResource implements LicensesApi
     public Response listComponentLicenses(UUID uuid, Integer limit, String pageToken) {
 
         return withJdbiHandle(getAlpineRequest(), handle -> {
-            ComponentDao componentDao = handle.attach(ComponentDao.class);
-            final Long componentId = componentDao.getComponentId(uuid);
+            ComponentLicenseDao componentLicenseDao = handle.attach(ComponentLicenseDao.class);
+            final Long componentId = componentLicenseDao.getComponentId(uuid);
             requireComponentAccess(handle, uuid);
 
-            final Page<ComponentDao.ComponentLicenseRow> licensesPage = componentDao.getPaginatedComponentLicenseRows(
+            final Page<ComponentLicenseDao.ComponentLicenseRow> licensesPage = componentLicenseDao.getPaginatedComponentLicenseRows(
                     new ListComponentLicensesQuery(componentId, limit, pageToken));
 
             final ArrayList<ListLicensesResponseItem> responseItems =
                     new ArrayList<ListLicensesResponseItem>(licensesPage.items().size());
 
-            final Map<Long, License> licensesById = loadLicenses(componentDao, licensesPage.items());
+            final Map<Long, License> licensesById = loadLicenses(componentLicenseDao, licensesPage.items());
 
-            for (final ComponentDao.ComponentLicenseRow licenseRow : licensesPage.items()) {
+            for (final ComponentLicenseDao.ComponentLicenseRow licenseRow : licensesPage.items()) {
                 final License resolvedLicense =
                         licenseRow.licenseId() != null ? licensesById.get(licenseRow.licenseId()) : null;
                 final ListLicensesResponseItem item = ListLicensesResponseItem.builder()
@@ -88,16 +88,16 @@ public class LicensesResource extends AbstractApiResource implements LicensesApi
     }
 
     private Map<Long, License> loadLicenses(
-            final ComponentDao componentDao, final Collection<ComponentDao.ComponentLicenseRow> licenseRows) {
+            final ComponentLicenseDao componentLicenseDao, final Collection<ComponentLicenseDao.ComponentLicenseRow> licenseRows) {
         final Set<Long> licenseIds = licenseRows.stream()
-                .map(ComponentDao.ComponentLicenseRow::licenseId)
+                .map(ComponentLicenseDao.ComponentLicenseRow::licenseId)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
 
-        Map<Long, ComponentDao.LicenseRow> licenseRowMap = componentDao.getLicenseRowsByIds(licenseIds);
+        Map<Long, ComponentLicenseDao.LicenseRow> licenseRowMap = componentLicenseDao.getLicenseRowsByIds(licenseIds);
         HashMap<Long, License> licenseMap = new HashMap<Long, License>();
         for (Long current : licenseRowMap.keySet()) {
-            ComponentDao.LicenseRow licenseRow = licenseRowMap.get(current);
+            ComponentLicenseDao.LicenseRow licenseRow = licenseRowMap.get(current);
             License newLicense = new License();
             newLicense.setName(licenseRow.name());
             newLicense.setCustomLicense(licenseRow.customLicense());

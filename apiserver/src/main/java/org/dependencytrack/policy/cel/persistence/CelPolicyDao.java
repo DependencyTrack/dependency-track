@@ -350,7 +350,7 @@ public final class CelPolicyDao {
                         <#-- @ftlvariable name="groupByColumns" type="java.util.Collection<String>" -->
                         SELECT DISTINCT
                           ${fetchColumns?join(", ")}
-                            FROM "LICENSE" AS l
+                          FROM "LICENSE" AS l
                          INNER JOIN "COMPONENT" AS c
                             ON c."LICENSE_ID" = l."ID"
                           LEFT JOIN "LICENSEGROUP_LICENSE" AS lgl
@@ -703,12 +703,17 @@ public final class CelPolicyDao {
                         SELECT ${fetchColumns?join(", ")}
                           FROM "PROJECT" AS p
                         <#if needsMetadataTools!false>
-                         INNER JOIN "PROJECT_METADATA" AS pm
+                          LEFT JOIN "PROJECT_METADATA" AS pm
                             ON pm."PROJECT_ID" = p."ID"
                         </#if>
                         <#if needsBomGenerated!false>
-                         INNER JOIN "BOM" AS b
-                            ON b."PROJECT_ID" = p."ID"
+                          LEFT JOIN LATERAL (
+                            SELECT "GENERATED"
+                              FROM "BOM"
+                             WHERE "PROJECT_ID" = p."ID"
+                             ORDER BY "ID" DESC
+                             LIMIT 1
+                          ) AS b ON TRUE
                         </#if>
                         <#if needsProperties!false>
                           LEFT JOIN LATERAL (

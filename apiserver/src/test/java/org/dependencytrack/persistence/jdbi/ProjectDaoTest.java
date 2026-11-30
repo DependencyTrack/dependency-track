@@ -25,7 +25,6 @@ import org.dependencytrack.metrics.ProjectMetrics;
 import org.dependencytrack.model.AnalysisJustification;
 import org.dependencytrack.model.AnalysisResponse;
 import org.dependencytrack.model.AnalysisState;
-import org.dependencytrack.model.Bom;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.NotificationPublisher;
 import org.dependencytrack.model.NotificationRule;
@@ -63,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.openJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 
 public class ProjectDaoTest extends PersistenceCapableTest {
@@ -111,12 +111,13 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         vuln.setSource(Vulnerability.Source.INTERNAL);
         qm.persist(vuln);
         qm.addVulnerability(vuln, component, "internal");
-        qm.makeAnalysis(new MakeAnalysisCommand(component, vuln)
-                .withState(AnalysisState.NOT_AFFECTED)
-                .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
-                .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
-                .withDetails("analysisDetails")
-                .withComment("someComment"));
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(component.getId(), vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
+                        .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
+                        .withDetails("analysisDetails")
+                        .withComment("someComment")));
 
         // Create a child component to validate that deletion is indeed recursive.
         final var componentChild = new Component();
@@ -145,10 +146,11 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         policyViolation.setType(PolicyViolation.Type.OPERATIONAL);
         policyViolation.setTimestamp(new Date());
         qm.persist(policyViolation);
-        qm.makeViolationAnalysis(new MakeViolationAnalysisCommand(componentChild, policyViolation)
-                .withState(ViolationAnalysisState.REJECTED)
-                .withCommenter("someCommenter")
-                .withComment("someComment"));
+        useJdbiTransaction(handle -> handle.attach(ViolationAnalysisDao.class)
+                .makeAnalysis(new MakeViolationAnalysisCommand(componentChild.getId(), policyViolation.getId())
+                        .withState(ViolationAnalysisState.REJECTED)
+                        .withCommenter("someCommenter")
+                        .withComment("someComment")));
 
         // Create metrics for project and component.
         useJdbiHandle(handle -> {
@@ -171,11 +173,12 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         });
 
         // Create a BOM.
-        final var bom = new Bom();
-        bom.setProject(project);
-        bom.setImported(new Date());
-        bom.setBomFormat(Bom.Format.CYCLONEDX);
-        qm.persist(bom);
+        useJdbiHandle(handle -> handle.createUpdate(/* language=SQL */ """
+                        INSERT INTO "BOM" ("BOM_FORMAT", "IMPORTED", "PROJECT_ID", "UUID")
+                        VALUES ('CycloneDX', NOW(), :projectId, GEN_RANDOM_UUID())
+                        """)
+                .bind("projectId", project.getId())
+                .execute());
 
         // Create a child project with an accompanying component.
         final var projectChild = new Project();
@@ -227,8 +230,13 @@ public class ProjectDaoTest extends PersistenceCapableTest {
                 .isThrownBy(() -> qm.getObjectById(Component.class, projectChildComponent.getId()));
         assertThatExceptionOfType(JDOObjectNotFoundException.class)
                 .isThrownBy(() -> qm.getObjectById(ProjectMetadata.class, projectMetadata.getId()));
-        assertThatExceptionOfType(JDOObjectNotFoundException.class)
-                .isThrownBy(() -> qm.getObjectById(Bom.class, bom.getId()));
+        final boolean bomExists = withJdbiHandle(handle -> handle.createQuery(/* language=SQL */ """
+                        SELECT EXISTS(SELECT 1 FROM "BOM" WHERE "PROJECT_ID" = :projectId)
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(Boolean.class)
+                .one());
+        assertThat(bomExists).isFalse();
         assertThatExceptionOfType(JDOObjectNotFoundException.class)
                 .isThrownBy(() -> qm.getObjectById(Vex.class, vex.getId()));
         assertThatExceptionOfType(JDOObjectNotFoundException.class)
@@ -278,13 +286,14 @@ public class ProjectDaoTest extends PersistenceCapableTest {
 
         qm.addVulnerability(vuln, component, "internal");
 
-        qm.makeAnalysis(new MakeAnalysisCommand(component, vuln)
-                .withState(AnalysisState.NOT_AFFECTED)
-                .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
-                .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
-                .withDetails("analysisDetails")
-                .withCommenter("someCommenter")
-                .withComment("someComment"));
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(component.getId(), vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
+                        .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
+                        .withDetails("analysisDetails")
+                        .withCommenter("someCommenter")
+                        .withComment("someComment")));
 
         jdbiHandle
                 .createUpdate(/* language=SQL */ """
@@ -550,7 +559,7 @@ public class ProjectDaoTest extends PersistenceCapableTest {
                 new ComponentDao.ComponentLicenseRow(
                         null, component.getId(), null, null, "MIT OR Apache-2.0", null, 2, "DECLARED"));
 
-        jdbiHandle.attach(ComponentDao.class).replaceComponentLicenses(List.of(component.getId()), sourceRows);
+        jdbiHandle.attach(ComponentLicenseDao.class).createAll(sourceRows);
 
         final UUID clonedUuid = projectDao.cloneProject(new CloneProjectCommand(
                 project.getUuid(),
@@ -578,18 +587,18 @@ public class ProjectDaoTest extends PersistenceCapableTest {
                 .mapTo(Long.class)
                 .one();
 
-        final List<ComponentDao.ComponentLicenseRow> clonedRows = jdbiHandle
-                .attach(ComponentDao.class)
+        final List<ComponentLicenseDao.ComponentLicenseRow> clonedRows = jdbiHandle
+                .attach(ComponentLicenseDao.class)
                 .getLicenseRows(List.of(clonedComponentId))
                 .get(clonedComponentId);
 
         assertThat(clonedRows)
                 .extracting(
-                        ComponentDao.ComponentLicenseRow::license,
-                        ComponentDao.ComponentLicenseRow::licenseExpression,
-                        ComponentDao.ComponentLicenseRow::licenseUrl,
-                        ComponentDao.ComponentLicenseRow::ordinality,
-                        ComponentDao.ComponentLicenseRow::acknowledgement)
+                        ComponentLicenseDao.ComponentLicenseRow::license,
+                        ComponentLicenseDao.ComponentLicenseRow::licenseExpression,
+                        ComponentLicenseDao.ComponentLicenseRow::licenseUrl,
+                        ComponentLicenseDao.ComponentLicenseRow::ordinality,
+                        ComponentLicenseDao.ComponentLicenseRow::acknowledgement)
                 .containsExactly(
                         tuple("License A", null, "https://example.com/license-a", 1L, "DECLARED"),
                         tuple(null, "MIT OR Apache-2.0", null, 2L, "DECLARED"));

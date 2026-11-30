@@ -39,8 +39,10 @@ import org.dependencytrack.model.ViolationAnalysisState;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.command.MakeViolationAnalysisCommand;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.KevDao;
 import org.dependencytrack.persistence.jdbi.MetricsTestDao;
+import org.dependencytrack.persistence.jdbi.ViolationAnalysisDao;
 import org.dependencytrack.proto.internal.workflow.v1.FetchProjectMetricsUpdateCandidatesRes;
 import org.dependencytrack.proto.internal.workflow.v1.UpdateProjectMetricsArg;
 import org.junit.jupiter.api.BeforeEach;
@@ -177,7 +179,9 @@ class UpdatePortfolioMetricsWorkflowTest extends AbstractMetricsUpdateTaskTest {
         componentAudited.setName("acme-lib-b");
         qm.createComponent(componentAudited, false);
         qm.addVulnerability(vuln, componentAudited, "none");
-        qm.makeAnalysis(new MakeAnalysisCommand(componentAudited, vuln).withState(AnalysisState.NOT_AFFECTED));
+        final var auditedCommand =
+                new MakeAnalysisCommand(componentAudited.getId(), vuln.getId()).withState(AnalysisState.NOT_AFFECTED);
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(auditedCommand));
 
         // Create a project with a suppressed vulnerability.
         var projectSuppressed = new Project();
@@ -189,9 +193,10 @@ class UpdatePortfolioMetricsWorkflowTest extends AbstractMetricsUpdateTaskTest {
         componentSuppressed.setName("acme-lib-c");
         qm.createComponent(componentSuppressed, false);
         qm.addVulnerability(vuln, componentSuppressed, "none");
-        qm.makeAnalysis(new MakeAnalysisCommand(componentSuppressed, vuln)
+        final var suppressedCommand = new MakeAnalysisCommand(componentSuppressed.getId(), vuln.getId())
                 .withState(AnalysisState.FALSE_POSITIVE)
-                .withSuppress(true));
+                .withSuppress(true);
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(suppressedCommand));
 
         runWorkflow();
 
@@ -268,8 +273,9 @@ class UpdatePortfolioMetricsWorkflowTest extends AbstractMetricsUpdateTaskTest {
         qm.createComponent(componentAudited, false);
         final var violationAudited =
                 createPolicyViolation(componentAudited, Policy.ViolationState.WARN, PolicyViolation.Type.OPERATIONAL);
-        qm.makeViolationAnalysis(new MakeViolationAnalysisCommand(componentAudited, violationAudited)
-                .withState(ViolationAnalysisState.APPROVED));
+        useJdbiTransaction(handle -> handle.attach(ViolationAnalysisDao.class)
+                .makeAnalysis(new MakeViolationAnalysisCommand(componentAudited.getId(), violationAudited.getId())
+                        .withState(ViolationAnalysisState.APPROVED)));
 
         // Create a project with a suppressed violation.
         var projectSuppressed = new Project();
@@ -282,9 +288,10 @@ class UpdatePortfolioMetricsWorkflowTest extends AbstractMetricsUpdateTaskTest {
         qm.createComponent(componentSuppressed, false);
         final var violationSuppressed =
                 createPolicyViolation(componentSuppressed, Policy.ViolationState.INFO, PolicyViolation.Type.SECURITY);
-        qm.makeViolationAnalysis(new MakeViolationAnalysisCommand(componentSuppressed, violationSuppressed)
-                .withState(ViolationAnalysisState.REJECTED)
-                .withSuppress(true));
+        useJdbiTransaction(handle -> handle.attach(ViolationAnalysisDao.class)
+                .makeAnalysis(new MakeViolationAnalysisCommand(componentSuppressed.getId(), violationSuppressed.getId())
+                        .withState(ViolationAnalysisState.REJECTED)
+                        .withSuppress(true)));
 
         runWorkflow();
 

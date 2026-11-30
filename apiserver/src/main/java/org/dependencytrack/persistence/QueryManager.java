@@ -34,10 +34,8 @@ import org.datanucleus.api.jdo.JDOQuery;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.auth.ProjectAccess;
 import org.dependencytrack.exception.InvalidSortFieldException;
-import org.dependencytrack.model.Analysis;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.ComponentIdentity;
-import org.dependencytrack.model.ComponentOccurrence;
 import org.dependencytrack.model.ComponentProperty;
 import org.dependencytrack.model.FindingAttribution;
 import org.dependencytrack.model.License;
@@ -54,14 +52,11 @@ import org.dependencytrack.model.Repository;
 import org.dependencytrack.model.RepositoryType;
 import org.dependencytrack.model.ServiceComponent;
 import org.dependencytrack.model.Tag;
-import org.dependencytrack.model.ViolationAnalysis;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.VulnerabilityAlias;
 import org.dependencytrack.model.VulnerabilityKey;
 import org.dependencytrack.notification.NotificationLevel;
 import org.dependencytrack.notification.NotificationScope;
-import org.dependencytrack.persistence.command.MakeAnalysisCommand;
-import org.dependencytrack.persistence.command.MakeViolationAnalysisCommand;
 import org.dependencytrack.resources.v1.vo.DependencyGraphResponse;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
@@ -98,7 +93,6 @@ public class QueryManager extends AlpineQueryManager {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(QueryManager.class);
     private ComponentQueryManager componentQueryManager;
-    private AnalysisQueryManager analysisQueryManager;
     private LicenseQueryManager licenseQueryManager;
     private NotificationQueryManager notificationQueryManager;
     private PolicyQueryManager policyQueryManager;
@@ -310,20 +304,6 @@ public class QueryManager extends AlpineQueryManager {
     }
 
     /**
-     * Lazy instantiation of AnalysisQueryManager.
-     *
-     * @return a AnalysisQueryManager object
-     */
-    private AnalysisQueryManager getAnalysisQueryManager() {
-        if (analysisQueryManager == null) {
-            analysisQueryManager = (request == null)
-                    ? new AnalysisQueryManager(getPersistenceManager())
-                    : new AnalysisQueryManager(getPersistenceManager(), request);
-        }
-        return analysisQueryManager;
-    }
-
-    /**
      * Lazy instantiation of RepositoryQueryManager.
      *
      * @return a RepositoryQueryManager object
@@ -454,10 +434,6 @@ public class QueryManager extends AlpineQueryManager {
         return getComponentQueryManager().updateComponent(transientComponent, commitIndex);
     }
 
-    public void seedPackageMetadataResolution(Project project) {
-        getComponentQueryManager().seedPackageMetadataResolution(project);
-    }
-
     public PaginatedResult getLicenses() {
         return getLicenseQueryManager().getLicenses();
     }
@@ -470,16 +446,8 @@ public class QueryManager extends AlpineQueryManager {
         return getLicenseQueryManager().getLicense(licenseId);
     }
 
-    public License getLicenseByIdOrName(final String licenseIdOrName) {
-        return getLicenseQueryManager().getLicenseByIdOrName(licenseIdOrName);
-    }
-
     public License createCustomLicense(License license, boolean commitIndex) {
         return getLicenseQueryManager().createCustomLicense(license, commitIndex);
-    }
-
-    public License getCustomLicenseByName(final String licenseName) {
-        return getLicenseQueryManager().getCustomLicenseByName(licenseName);
     }
 
     public void deleteLicense(final License license, final boolean commitIndex) {
@@ -550,14 +518,6 @@ public class QueryManager extends AlpineQueryManager {
     public PaginatedResult getPolicyViolations(
             boolean includeSuppressed, boolean showInactive, Map<String, String> filters) {
         return getPolicyQueryManager().getPolicyViolations(includeSuppressed, showInactive, filters);
-    }
-
-    public ViolationAnalysis getViolationAnalysis(Component component, PolicyViolation policyViolation) {
-        return getPolicyQueryManager().getViolationAnalysis(component, policyViolation);
-    }
-
-    public long makeViolationAnalysis(final MakeViolationAnalysisCommand command) {
-        return getPolicyQueryManager().makeViolationAnalysis(command);
     }
 
     public PaginatedResult getLicenseGroups() {
@@ -680,14 +640,6 @@ public class QueryManager extends AlpineQueryManager {
 
     public Set<VulnerabilityKey> getKev(Collection<VulnerabilityKey> keys) {
         return getVulnerabilityQueryManager().getKev(keys);
-    }
-
-    public Analysis getAnalysis(Component component, Vulnerability vulnerability) {
-        return getAnalysisQueryManager().getAnalysis(component, vulnerability);
-    }
-
-    public long makeAnalysis(final MakeAnalysisCommand command) {
-        return getAnalysisQueryManager().makeAnalysis(command);
     }
 
     public PaginatedResult getRepositories() {
@@ -960,15 +912,6 @@ public class QueryManager extends AlpineQueryManager {
             final String description) {
         return getComponentQueryManager()
                 .createComponentProperty(component, groupName, propertyName, propertyValue, propertyType, description);
-    }
-
-    public void synchronizeComponentProperties(final Component component, final List<ComponentProperty> properties) {
-        getComponentQueryManager().synchronizeComponentProperties(component, properties);
-    }
-
-    public void synchronizeComponentOccurrences(
-            final Component component, final Collection<ComponentOccurrence> occurrences) {
-        getComponentQueryManager().synchronizeComponentOccurrences(component, occurrences);
     }
 
     /**

@@ -45,7 +45,6 @@ import javax.jdo.JDOObjectNotFoundException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Date;
-import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -53,6 +52,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.openJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 
 public class ComponentDaoTest extends PersistenceCapableTest {
@@ -94,13 +94,14 @@ public class ComponentDaoTest extends PersistenceCapableTest {
         vuln.setSource(Vulnerability.Source.INTERNAL);
         qm.persist(vuln);
         qm.addVulnerability(vuln, component, "internal");
-        qm.makeAnalysis(new MakeAnalysisCommand(component, vuln)
-                .withState(AnalysisState.NOT_AFFECTED)
-                .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
-                .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
-                .withDetails("analysisDetails")
-                .withSuppress(false)
-                .withComment("someComment"));
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(component.getId(), vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withJustification(AnalysisJustification.CODE_NOT_REACHABLE)
+                        .withResponse(AnalysisResponse.WORKAROUND_AVAILABLE)
+                        .withDetails("analysisDetails")
+                        .withSuppress(false)
+                        .withComment("someComment")));
 
         // Create a child component to validate that deletion is indeed recursive.
         final var componentChild = new Component();
@@ -128,10 +129,11 @@ public class ComponentDaoTest extends PersistenceCapableTest {
         policyViolation.setType(PolicyViolation.Type.OPERATIONAL);
         policyViolation.setTimestamp(new Date());
         qm.persist(policyViolation);
-        qm.makeViolationAnalysis(new MakeViolationAnalysisCommand(componentChild, policyViolation)
-                .withState(ViolationAnalysisState.REJECTED)
-                .withCommenter("someCommenter")
-                .withComment("someComment"));
+        useJdbiTransaction(handle -> handle.attach(ViolationAnalysisDao.class)
+                .makeAnalysis(new MakeViolationAnalysisCommand(componentChild.getId(), policyViolation.getId())
+                        .withState(ViolationAnalysisState.REJECTED)
+                        .withCommenter("someCommenter")
+                        .withComment("someComment")));
 
         // Create metrics for component.
         useJdbiHandle(handle -> {
@@ -180,122 +182,5 @@ public class ComponentDaoTest extends PersistenceCapableTest {
         assertThat(componentDao.getComponentId(component.getUuid())).isEqualTo(null);
         qm.persist(component);
         assertThat(componentDao.getComponentId(component.getUuid())).isEqualTo(component.getId());
-    }
-
-    @Test
-    public void testReplacingComponentLicenses() {
-
-        final var project = qm.createProject("acme-app", null, "1.0.0", null, null, null, null, false);
-
-        final var component = new Component();
-        component.setProject(project);
-        component.setName("acme-lib");
-        component.setVersion("2.0.0");
-        qm.persist(component);
-
-        final var otherComponent = new Component();
-        otherComponent.setProject(project);
-        otherComponent.setName("other-lib");
-        otherComponent.setVersion("1.0.0");
-        qm.persist(otherComponent);
-        qm.getPersistenceManager().flush();
-
-        final var originalRows = List.of(
-                new ComponentDao.ComponentLicenseRow(
-                        null,
-                        component.getId(),
-                        null,
-                        "License A",
-                        null,
-                        "https://example.com/license-a",
-                        1,
-                        "DECLARED"),
-                new ComponentDao.ComponentLicenseRow(
-                        null, component.getId(), null, null, "MIT OR Apache-2.0", null, 2, "DECLARED"),
-                new ComponentDao.ComponentLicenseRow(
-                        null, otherComponent.getId(), null, "Other License", null, null, 1, "DECLARED"));
-
-        componentDao.replaceComponentLicenses(List.of(component.getId(), otherComponent.getId()), originalRows);
-
-        final var replacementRows = List.of(new ComponentDao.ComponentLicenseRow(
-                null, component.getId(), null, "Replacement License", null, null, 1, "DECLARED"));
-
-        componentDao.replaceComponentLicenses(List.of(component.getId()), replacementRows);
-
-        final var actualRows = componentDao.getLicenseRows(List.of(component.getId(), otherComponent.getId()));
-
-        assertThat(actualRows.get(component.getId()))
-                .extracting(
-                        ComponentDao.ComponentLicenseRow::componentId,
-                        ComponentDao.ComponentLicenseRow::licenseId,
-                        ComponentDao.ComponentLicenseRow::license,
-                        ComponentDao.ComponentLicenseRow::licenseExpression,
-                        ComponentDao.ComponentLicenseRow::licenseUrl,
-                        ComponentDao.ComponentLicenseRow::ordinality,
-                        ComponentDao.ComponentLicenseRow::acknowledgement)
-                .containsExactly(tuple(component.getId(), null, "Replacement License", null, null, 1L, "DECLARED"));
-    }
-
-    @Test
-    public void testPaginatedComponentLicenseRows() {
-        final var project = qm.createProject("acme-app", null, "1.0.0", null, null, null, null, false);
-
-        final var component = new Component();
-        component.setProject(project);
-        component.setName("acme-lib");
-        component.setVersion("2.0.0");
-        qm.persist(component);
-        qm.getPersistenceManager().flush();
-
-        componentDao.replaceComponentLicenses(
-                List.of(component.getId()),
-                List.of(
-                        new ComponentDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License A", null, null, 1, "DECLARED"),
-                        new ComponentDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License B", null, null, 2, "DECLARED"),
-                        new ComponentDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License C", null, null, 3, "DECLARED")));
-
-        final var firstPage = componentDao.getPaginatedComponentLicenseRows(
-                new ListComponentLicensesQuery(component.getId(), 2, null));
-
-        assertThat(firstPage.items())
-                .extracting(ComponentDao.ComponentLicenseRow::license, ComponentDao.ComponentLicenseRow::ordinality)
-                .containsExactly(tuple("License A", 1L), tuple("License B", 2L));
-        assertThat(firstPage.totalCount()).isNotNull();
-        assertThat(firstPage.totalCount().value()).isEqualTo(3);
-        assertThat(firstPage.totalCount().type()).isEqualTo(Page.TotalCount.Type.EXACT);
-        assertThat(firstPage.nextPageToken()).isNotNull();
-
-        final var secondPage = componentDao.getPaginatedComponentLicenseRows(
-                new ListComponentLicensesQuery(component.getId(), 2, firstPage.nextPageToken()));
-
-        assertThat(secondPage.items())
-                .extracting(ComponentDao.ComponentLicenseRow::license, ComponentDao.ComponentLicenseRow::ordinality)
-                .containsExactly(tuple("License C", 3L));
-        assertThat(secondPage.totalCount().value()).isEqualTo(3);
-        assertThat(secondPage.nextPageToken()).isNull();
-    }
-
-    @Test
-    public void testPaginatedComponentLicenseRowsEmptyPage() {
-        final var project = qm.createProject("acme-app", null, "1.0.0", null, null, null, null, false);
-
-        final var component = new Component();
-        component.setProject(project);
-        component.setName("acme-lib");
-        component.setVersion("2.0.0");
-        qm.persist(component);
-        qm.getPersistenceManager().flush();
-
-        final var page = componentDao.getPaginatedComponentLicenseRows(
-                new ListComponentLicensesQuery(component.getId(), 10, null));
-
-        assertThat(page.items()).isEmpty();
-        assertThat(page.nextPageToken()).isNull();
-        assertThat(page.totalCount()).isNotNull();
-        assertThat(page.totalCount().value()).isZero();
-        assertThat(page.totalCount().type()).isEqualTo(Page.TotalCount.Type.EXACT);
     }
 }

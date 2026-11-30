@@ -18,6 +18,7 @@
  */
 package org.dependencytrack.parser.cyclonedx;
 
+import org.cyclonedx.Version;
 import org.cyclonedx.model.Hash;
 import org.dependencytrack.PersistenceCapableTest;
 import org.dependencytrack.model.Component;
@@ -27,6 +28,7 @@ import org.dependencytrack.model.Severity;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.parser.cyclonedx.util.ModelConverter;
 import org.dependencytrack.persistence.jdbi.ComponentDao;
+import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.FindingDao;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Nested;
@@ -35,7 +37,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -75,10 +76,11 @@ class ModelConverterTest extends PersistenceCapableTest {
 
         // Before the fix this threw a NullPointerException and aborted the whole export.
         assertThatNoException()
-                .isThrownBy(() -> ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, findings));
+                .isThrownBy(() ->
+                        ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, project, findings));
 
         final List<org.cyclonedx.model.vulnerability.Vulnerability> result =
-                ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, findings);
+                ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, project, findings);
         assertThat(result).isEmpty();
     }
 
@@ -103,7 +105,7 @@ class ModelConverterTest extends PersistenceCapableTest {
                 withJdbiHandle(handle -> handle.attach(FindingDao.class).getFindings(project.getId(), true));
 
         final List<org.cyclonedx.model.vulnerability.Vulnerability> result =
-                ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, findings);
+                ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, project, findings);
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getId()).isEqualTo("INT-001");
     }
@@ -155,7 +157,7 @@ class ModelConverterTest extends PersistenceCapableTest {
                     102L,
                     new ComponentDao.LicenseRow(102, UUID.randomUUID(), null, "Custom license", true, false, false));
 
-            final var cdxComponent = ModelConverter.convert(component, licenseRows, licensesById);
+            final var cdxComponent = ModelConverter.convert(component, licenseRows, Version.VERSION_16);
 
             assertThat(cdxComponent.getLicenses().getLicenses())
                     .satisfiesExactly(
@@ -184,7 +186,7 @@ class ModelConverterTest extends PersistenceCapableTest {
             final var licenseRows = List.of(
                     new ComponentDao.ComponentLicenseRow(null, 1, null, null, "Apache-2.0 OR MIT", null, 1, null));
 
-            final var cdxComponent = ModelConverter.convert(component, licenseRows, Map.of());
+            final var cdxComponent = ModelConverter.convert(component, licenseRows, Version.VERSION_16);
 
             assertThat(cdxComponent.getLicenses().getExpression().getValue()).isEqualTo("Apache-2.0 OR MIT");
             assertThat(cdxComponent.getLicenses().getLicenses()).isNullOrEmpty();

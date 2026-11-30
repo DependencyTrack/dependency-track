@@ -26,6 +26,7 @@ import com.github.packageurl.PackageURL;
 import org.apache.commons.lang3.StringUtils;
 import org.dependencytrack.api.v2.ComponentsApi;
 import org.dependencytrack.api.v2.model.CreateComponentRequest;
+import org.dependencytrack.api.v2.model.UpdateComponentLicenseRequest;
 import org.dependencytrack.api.v2.model.ListComponentsResponse;
 import org.dependencytrack.api.v2.model.ListComponentsResponseItem;
 import org.dependencytrack.api.v2.model.ProjectState;
@@ -41,9 +42,9 @@ import org.dependencytrack.model.Classifier;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.License;
 import org.dependencytrack.model.Project;
-import org.dependencytrack.persistence.ComponentLicenseConverter;
 import org.dependencytrack.persistence.QueryManager;
 import org.dependencytrack.persistence.jdbi.ComponentDao;
+import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.query.ListComponentsQuery;
 import org.dependencytrack.pkgmetadata.PackageArtifactMetadata;
 import org.dependencytrack.pkgmetadata.PackageArtifactMetadataDao;
@@ -74,6 +75,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -152,7 +154,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
                     .collect(Collectors.toList());
             final Map<String, Long> licenseIdsByIdentifier = componentDao.getLicenseIdsByIdOrName(licenseIdentifiers);
             final List<ComponentDao.ComponentLicenseRow> licenseRows =
-                    ComponentLicenseConverter.buildComponentLicenseRows(
+                    buildComponentLicenseRows(
                             componentId, request.getLicenses(), licenseIdsByIdentifier);
             final ComponentDao.ComponentLicenseRow legacyLicense =
                     licenseRows.isEmpty() ? null : licenseRows.getFirst();
@@ -397,30 +399,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
         qm.createComponent(component, true);
 
-        final List<ComponentDao.ComponentLicenseRow> licenseRows;
-        if (component.getResolvedLicense() == null
-                && component.getLicense() == null
-                && component.getLicenseExpression() == null
-                && component.getLicenseUrl() == null) {
-            licenseRows = List.of();
-        } else {
-            licenseRows = List.of(new ComponentDao.ComponentLicenseRow(
-                    0L,
-                    component.getId(),
-                    component.getResolvedLicense() != null
-                            ? component.getResolvedLicense().getId()
-                            : null,
-                    component.getLicense(),
-                    component.getLicenseExpression(),
-                    component.getLicenseUrl(),
-                    1,
-                    "DECLARED"));
-        }
-
-        useJdbiHandle(
-                qm,
-                handle -> handle.attach(ComponentDao.class)
-                        .replaceComponentLicenses(List.of(component.getId()), licenseRows));
+        useJdbiHandle(qm, handle -> handle.attach(ComponentLicenseDao.class).replaceAll(component));
 
         return component;
     }
@@ -495,5 +474,62 @@ public class ComponentsResource extends AbstractApiResource implements Component
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("Failed to serialize component metadata", e);
         }
+    }
+
+    private List<ComponentDao.ComponentLicenseRow> buildComponentLicenseRows(
+            final long componentId,
+            final List<UpdateComponentLicenseRequest> licenseRequests,
+            final Map<String, Long> licenseIdsByIdentifier) {
+        if (licenseRequests == null || licenseRequests.isEmpty()) {
+            return List.of();
+        }
+
+        final Map<String, ComponentDao.ComponentLicenseRow> rowsByKey = new LinkedHashMap<>();
+
+        for (final UpdateComponentLicenseRequest request : licenseRequests) {
+            final String license = StringUtils.trimToNull(request.getLicense());
+            final String expression = StringUtils.trimToNull(request.getLicenseExpression());
+            Long licenseId = license != null && expression == null ? licenseIdsByIdentifier.get(license) : null;
+
+            final String key;
+            if (expression != null) {
+                key = "expression:" + expression;
+            } else if (licenseId != null) {
+                key = "resolved:" + licenseId;
+            } else if (license != null) {
+                key = "license:" + license;
+            } else {
+                continue;
+            }
+
+            rowsByKey.putIfAbsent(
+                    key,
+                    new ComponentDao.ComponentLicenseRow(
+                            null,
+                            componentId,
+                            licenseId,
+                            licenseId == null ? license : null,
+                            expression,
+                            StringUtils.trimToNull(request.getLicenseUrl()),
+                            0,
+                            request.getAcknowledgement().name()));
+        }
+
+        final List<ComponentDao.ComponentLicenseRow> licenseRows = new ArrayList<>(rowsByKey.size());
+
+        int ordinality = 1;
+        for (final ComponentDao.ComponentLicenseRow row : rowsByKey.values()) {
+            licenseRows.add(new ComponentDao.ComponentLicenseRow(
+                    row.id(),
+                    row.componentId(),
+                    row.licenseId(),
+                    row.license(),
+                    row.licenseExpression(),
+                    row.licenseUrl(),
+                    ordinality++,
+                    row.acknowledgement()));
+        }
+
+        return licenseRows;
     }
 }

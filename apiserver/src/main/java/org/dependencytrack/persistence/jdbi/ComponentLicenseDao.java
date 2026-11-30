@@ -20,9 +20,9 @@ package org.dependencytrack.persistence.jdbi;
 
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.License;
+import org.dependencytrack.persistence.jdbi.query.ListComponentLicensesQuery;
 import org.jdbi.v3.sqlobject.SqlObject;
 import org.jspecify.annotations.NullMarked;
-import org.dependencytrack.persistence.jdbi.query.ListComponentLicensesQuery;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;

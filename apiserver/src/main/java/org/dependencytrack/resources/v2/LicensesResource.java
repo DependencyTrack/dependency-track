@@ -56,8 +56,9 @@ public class LicensesResource extends AbstractApiResource implements LicensesApi
             final Long componentId = componentLicenseDao.getComponentId(uuid);
             requireComponentAccess(handle, uuid);
 
-            final Page<ComponentLicenseDao.ComponentLicenseRow> licensesPage = componentLicenseDao.getPaginatedComponentLicenseRows(
-                    new ListComponentLicensesQuery(componentId, limit, pageToken));
+            final Page<ComponentLicenseDao.ComponentLicenseRow> licensesPage =
+                    componentLicenseDao.getPaginatedComponentLicenseRows(
+                            new ListComponentLicensesQuery(componentId, limit, pageToken));
 
             final ArrayList<ListLicensesResponseItem> responseItems =
                     new ArrayList<ListLicensesResponseItem>(licensesPage.items().size());
@@ -88,7 +89,8 @@ public class LicensesResource extends AbstractApiResource implements LicensesApi
     }
 
     private Map<Long, License> loadLicenses(
-            final ComponentLicenseDao componentLicenseDao, final Collection<ComponentLicenseDao.ComponentLicenseRow> licenseRows) {
+            final ComponentLicenseDao componentLicenseDao,
+            final Collection<ComponentLicenseDao.ComponentLicenseRow> licenseRows) {
         final Set<Long> licenseIds = licenseRows.stream()
                 .map(ComponentLicenseDao.ComponentLicenseRow::licenseId)
                 .filter(Objects::nonNull)

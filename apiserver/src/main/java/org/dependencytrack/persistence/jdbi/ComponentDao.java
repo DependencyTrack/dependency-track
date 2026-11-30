@@ -55,7 +55,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.jdbi.v3.core.statement.PreparedBatch;
 import java.util.UUID;
 
 import static org.dependencytrack.util.PersistenceUtil.escapeLikePattern;

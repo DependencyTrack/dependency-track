@@ -32,18 +32,13 @@ import org.dependencytrack.parser.cyclonedx.util.ModelConverter;
 import org.dependencytrack.persistence.QueryManager;
 import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.FindingDao;
-import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
-import org.dependencytrack.persistence.jdbi.ComponentDao;
 
 import javax.jdo.FetchGroup;
 import java.io.IOException;
 import java.io.OutputStream;
-import java.util.Collection;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Objects;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;

@@ -26,11 +26,11 @@ import com.github.packageurl.PackageURL;
 import org.apache.commons.lang3.StringUtils;
 import org.dependencytrack.api.v2.ComponentsApi;
 import org.dependencytrack.api.v2.model.CreateComponentRequest;
-import org.dependencytrack.api.v2.model.UpdateComponentLicenseRequest;
 import org.dependencytrack.api.v2.model.ListComponentsResponse;
 import org.dependencytrack.api.v2.model.ListComponentsResponseItem;
 import org.dependencytrack.api.v2.model.ProjectState;
 import org.dependencytrack.api.v2.model.SortDirection;
+import org.dependencytrack.api.v2.model.UpdateComponentLicenseRequest;
 import org.dependencytrack.api.v2.model.UpdateComponentRequest;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.common.pagination.Page;
@@ -71,11 +71,11 @@ import jakarta.ws.rs.ext.Provider;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -154,8 +154,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
                     .collect(Collectors.toList());
             final Map<String, Long> licenseIdsByIdentifier = componentDao.getLicenseIdsByIdOrName(licenseIdentifiers);
             final List<ComponentDao.ComponentLicenseRow> licenseRows =
-                    buildComponentLicenseRows(
-                            componentId, request.getLicenses(), licenseIdsByIdentifier);
+                    buildComponentLicenseRows(componentId, request.getLicenses(), licenseIdsByIdentifier);
             final ComponentDao.ComponentLicenseRow legacyLicense =
                     licenseRows.isEmpty() ? null : licenseRows.getFirst();
 

@@ -25,14 +25,12 @@ import org.dependencytrack.dex.api.failure.CancellationFailureException;
 import org.dependencytrack.dex.api.failure.ChildWorkflowFailureException;
 import org.dependencytrack.dex.api.failure.FailureException;
 import org.dependencytrack.dex.api.failure.InternalFailureException;
-import org.dependencytrack.dex.api.failure.SideEffectFailureException;
 import org.dependencytrack.dex.proto.failure.v1.ActivityFailureDetails;
 import org.dependencytrack.dex.proto.failure.v1.ApplicationFailureDetails;
 import org.dependencytrack.dex.proto.failure.v1.CancellationFailureDetails;
 import org.dependencytrack.dex.proto.failure.v1.ChildWorkflowFailureDetails;
 import org.dependencytrack.dex.proto.failure.v1.Failure;
 import org.dependencytrack.dex.proto.failure.v1.InternalFailureDetails;
-import org.dependencytrack.dex.proto.failure.v1.SideEffectFailureDetails;
 import org.jspecify.annotations.Nullable;
 
 import java.util.StringJoiner;
@@ -73,10 +71,6 @@ final class FailureConverter {
                                 cause);
                     }
                     case INTERNAL_FAILURE_DETAILS -> new InternalFailureException(failure.getMessage(), cause);
-                    case SIDE_EFFECT_FAILURE_DETAILS -> {
-                        final SideEffectFailureDetails details = failure.getSideEffectFailureDetails();
-                        yield new SideEffectFailureException(details.getSideEffectName(), cause);
-                    }
                     default ->
                         throw new IllegalArgumentException("Unknown details type %s for failure: %s"
                                 .formatted(
@@ -134,14 +128,6 @@ final class FailureConverter {
                     failureBuilder.setMessage(internalFailureException.getMessage());
                 }
                 failureBuilder.setInternalFailureDetails(InternalFailureDetails.getDefaultInstance());
-            }
-            case final SideEffectFailureException sideEffectException -> {
-                if (sideEffectException.getOriginalMessage() != null) {
-                    failureBuilder.setMessage(sideEffectException.getOriginalMessage());
-                }
-                failureBuilder.setSideEffectFailureDetails(SideEffectFailureDetails.newBuilder()
-                        .setSideEffectName(sideEffectException.getSideEffectName())
-                        .build());
             }
             default -> {
                 if (throwable.getMessage() != null) {

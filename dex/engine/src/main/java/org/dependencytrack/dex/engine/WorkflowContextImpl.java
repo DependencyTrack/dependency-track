@@ -484,7 +484,9 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         logger().debug("Resumed");
         isSuspended = false;
 
-        for (final WorkflowEvent event : suspendedEvents) {
+        final List<WorkflowEvent> eventsToProcess = List.copyOf(suspendedEvents);
+        suspendedEvents.clear();
+        for (final WorkflowEvent event : eventsToProcess) {
             processEvent(event);
         }
     }

@@ -795,6 +795,55 @@ class DexEngineImplTest {
     }
 
     @Test
+    void shouldSuspendAndResumeRunRepeatedlyWhileActivityCompletes() {
+        final var activityReleased = new CountDownLatch(1);
+
+        registerWorkflow("test", (ctx, _) -> {
+            ctx.callActivity(
+                            "abc", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault())
+                    .await();
+            ctx.waitForExternalEvent("foo", voidConverter(), Duration.ofSeconds(30))
+                    .await();
+            return null;
+        });
+        registerActivity("abc", (_, _) -> {
+            assertThat(activityReleased.await(10, TimeUnit.SECONDS)).isTrue();
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        registerTaskWorker("activity-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+        engine.requestRunSuspension(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+
+        activityReleased.countDown();
+        await("Activity completion to be recorded while suspended")
+                .atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(
+                                engine
+                                        .listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100))
+                                        .items()
+                                        .stream()
+                                        .map(entry -> entry.event().getSubjectCase()))
+                        .contains(WorkflowEvent.SubjectCase.ACTIVITY_TASK_COMPLETED));
+
+        engine.requestRunResumption(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+        engine.requestRunSuspension(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+        engine.requestRunResumption(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.sendExternalEvent(new ExternalEvent(runId, "foo", null)).join();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+    }
+
+    @Test
     void shouldCompleteRunWhenItReturnsBeforeSuspensionTakesEffect() {
         registerWorkflow("test", (_, _) -> null);
         registerWorkflowWorker("workflow-worker", 1);

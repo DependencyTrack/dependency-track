@@ -1189,6 +1189,33 @@ class DexEngineImplTest {
     }
 
     @Test
+    void shouldRecordCommandsInEventIdOrder() {
+        registerWorkflow("test", (ctx, _) -> {
+            // Puts the commands below at IDs 14 to 16, where hash order and ID order differ.
+            for (int i = 0; i < 7; i++) {
+                ctx.createTimer("sleep-" + i, Duration.ofMillis(1)).await();
+            }
+
+            ctx.callActivity("a", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            ctx.callActivity("b", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+
+        final List<Integer> eventIds =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100)).items().stream()
+                        .map(entry -> entry.event().getId())
+                        .filter(eventId -> eventId >= 0)
+                        .toList();
+        assertThat(eventIds).isSorted();
+    }
+
+    @Test
     void shouldCallActivity() {
         registerWorkflow("test", (ctx, _) -> {
             ctx.callActivity(

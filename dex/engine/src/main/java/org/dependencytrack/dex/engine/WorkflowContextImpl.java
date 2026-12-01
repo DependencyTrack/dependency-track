@@ -68,6 +68,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -95,7 +97,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     private final BooleanSupplier hasPendingWorkSupplier;
     private final List<WorkflowEvent> suspendedEvents;
     private final Map<Integer, WorkflowEvent> eventById;
-    private final Map<Integer, WorkflowCommand> pendingCommandByEventId;
+    private final SortedMap<Integer, WorkflowCommand> pendingCommandByEventId;
     private final Map<Integer, AwaitableImpl<?>> pendingAwaitableByEventId;
     private final Map<String, Queue<AwaitableImpl<?>>> pendingAwaitablesByExternalEventId;
     private final Map<String, Queue<WorkflowEvent>> bufferedExternalEvents;
@@ -135,7 +137,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         this.hasPendingWorkSupplier = hasPendingWorkSupplier;
         this.suspendedEvents = new ArrayList<>();
         this.eventById = new HashMap<>();
-        this.pendingCommandByEventId = new HashMap<>();
+        this.pendingCommandByEventId = new TreeMap<>();
         this.pendingAwaitableByEventId = new HashMap<>();
         this.pendingAwaitablesByExternalEventId = new HashMap<>();
         this.bufferedExternalEvents = new HashMap<>();

@@ -208,31 +208,6 @@ final class BomImportDao {
                 .execute();
     }
 
-    Map<String, Long> getLicenseIdsByIdOrName(Collection<String> idsOrNames) {
-        if (idsOrNames.isEmpty()) {
-            return Map.of();
-        }
-
-        // Multiple licenses can share a name, in which case the one with the lowest license ID wins.
-        return handle.createQuery(/* language=SQL */ """
-            SELECT DISTINCT ON (t.id_or_name)
-                   t.id_or_name
-                 , lic."ID"
-              FROM UNNEST(:idsOrNames) AS t(id_or_name)
-             INNER JOIN "LICENSE" AS lic
-                ON lic."LICENSEID" = t.id_or_name
-                OR lic."NAME" = t.id_or_name
-             ORDER BY t.id_or_name
-                    , lic."LICENSEID"
-            """)
-                .define(
-                        ATTRIBUTE_QUERY_NAME,
-                        "%s#getLicenseIdsByIdOrName".formatted(getClass().getSimpleName()))
-                .bindArray("idsOrNames", String.class, idsOrNames)
-                .map((rs, _) -> Map.entry(rs.getString("id_or_name"), rs.getLong("ID")))
-                .collectToMap(Map.Entry::getKey, Map.Entry::getValue);
-    }
-
     List<ExistingComponentRow> getExistingComponents(long projectId) {
         return handle.createQuery(/* language=SQL */ """
             SELECT "ID"

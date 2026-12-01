@@ -339,7 +339,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 dao.upsertProjectMetadata(projectId, bom.projectMetadata());
             }
 
-            final Map<String, Long> licenseIds = dao.getLicenseIdsByIdOrName(bom.components().stream()
+            final Map<String, Long> licenseIds = handle.attach(ComponentLicenseDao.class).getLicenseIdsByIdOrName(bom.components().stream()
                     .flatMap(component -> component.getLicenseCandidates().stream())
                     .flatMap(license -> Stream.of(license.getId(), license.getName()))
                     .filter(StringUtils::isNotBlank)
@@ -414,7 +414,10 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
 
         for (final Component component : components) {
             component.setInternal(internalComponentIdentifier.isInternal(component));
-            applyPrimaryLicense(component, licenseIds);
+
+            final List<ComponentLicenseDao.ComponentLicenseRow> rows = buildComponentLicenseRows(component, licenseIds);
+            handle.attach(ComponentLicenseDao.class).replaceAll(componentIds, rows); // HERE
+            applyPrimaryLicense(component, rows);
 
             final BomImportDao.ExistingComponentRow existingComponent =
                     existingComponentByIdentity.get(new ComponentIdentity(component));
@@ -693,9 +696,8 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         return jsonDependencies.isEmpty() ? null : jsonDependencies.toString();
     }
 
-    private static void applyPrimaryLicense(Component component, Map<String, Long> licenseIds) {
+    private static void applyPrimaryLicense(Component component, List<ComponentLicenseDao.ComponentLicenseRow> rows) {
         // The component's own columns hold one license: the first resolved row, else the first named one.
-        final List<ComponentLicenseDao.ComponentLicenseRow> rows = buildComponentLicenseRows(component, licenseIds);
         rows.stream()
                 .filter(row -> row.licenseId() != null)
                 .findFirst()

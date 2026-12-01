@@ -547,7 +547,7 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         qm.getPersistenceManager().flush();
 
         final var sourceRows = List.of(
-                new ComponentDao.ComponentLicenseRow(
+                new ComponentLicenseDao.ComponentLicenseRow(
                         null,
                         component.getId(),
                         null,
@@ -556,7 +556,7 @@ public class ProjectDaoTest extends PersistenceCapableTest {
                         "https://example.com/license-a",
                         1,
                         "DECLARED"),
-                new ComponentDao.ComponentLicenseRow(
+                new ComponentLicenseDao.ComponentLicenseRow(
                         null, component.getId(), null, null, "MIT OR Apache-2.0", null, 2, "DECLARED"));
 
         jdbiHandle.attach(ComponentLicenseDao.class).createAll(sourceRows);

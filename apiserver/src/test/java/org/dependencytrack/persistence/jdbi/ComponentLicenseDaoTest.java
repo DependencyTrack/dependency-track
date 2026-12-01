@@ -65,18 +65,18 @@ public class ComponentLicenseDaoTest extends PersistenceCapableTest {
         componentLicenseDao.replaceComponentLicenses(
                 List.of(component.getId()),
                 List.of(
-                        new ComponentDao.ComponentLicenseRow(
+                        new ComponentLicenseDao.ComponentLicenseRow(
                                 null, component.getId(), null, "License A", null, null, 1, "DECLARED"),
-                        new ComponentDao.ComponentLicenseRow(
+                        new ComponentLicenseDao.ComponentLicenseRow(
                                 null, component.getId(), null, "License B", null, null, 2, "DECLARED"),
-                        new ComponentDao.ComponentLicenseRow(
+                        new ComponentLicenseDao.ComponentLicenseRow(
                                 null, component.getId(), null, "License C", null, null, 3, "DECLARED")));
 
         final var firstPage = componentLicenseDao.getPaginatedComponentLicenseRows(
                 new ListComponentLicensesQuery(component.getId(), 2, null));
 
         assertThat(firstPage.items())
-                .extracting(ComponentDao.ComponentLicenseRow::license, ComponentDao.ComponentLicenseRow::ordinality)
+                .extracting(ComponentLicenseDao.ComponentLicenseRow::license, ComponentLicenseDao.ComponentLicenseRow::ordinality)
                 .containsExactly(tuple("License A", 1L), tuple("License B", 2L));
         assertThat(firstPage.totalCount()).isNotNull();
         assertThat(firstPage.totalCount().value()).isEqualTo(3);
@@ -87,7 +87,7 @@ public class ComponentLicenseDaoTest extends PersistenceCapableTest {
                 new ListComponentLicensesQuery(component.getId(), 2, firstPage.nextPageToken()));
 
         assertThat(secondPage.items())
-                .extracting(ComponentDao.ComponentLicenseRow::license, ComponentDao.ComponentLicenseRow::ordinality)
+                .extracting(ComponentLicenseDao.ComponentLicenseRow::license, ComponentLicenseDao.ComponentLicenseRow::ordinality)
                 .containsExactly(tuple("License C", 3L));
         assertThat(secondPage.totalCount().value()).isEqualTo(3);
         assertThat(secondPage.nextPageToken()).isNull();

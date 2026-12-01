@@ -30,6 +30,11 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.dependencytrack.common.pagination.Page;
+import java.util.UUID;
+import org.dependencytrack.common.pagination.PageTokenEncoder;
+import org.dependencytrack.common.pagination.Page.TotalCount;
+
 import java.util.stream.Collectors;
 
 import static org.dependencytrack.support.jdbi.binding.Bindings.columnValues;
@@ -279,4 +284,128 @@ public interface ComponentLicenseDao extends SqlObject {
 
         return new Page<>(resultRows, pageTokenEncoder.encode(nextPageToken), totalCount);
     }
+
+    default void replaceComponentLicenses(List<Long> componentIds, List<ComponentLicenseRow> updates) {
+
+        if (componentIds.isEmpty()) {
+            return;
+        }
+
+        final PreparedBatch deleteBatch = getHandle().prepareBatch("""
+            DELETE FROM "COMPONENTLICENSES"
+            WHERE "COMPONENT_ID" = :componentId
+        """);
+
+        for (final Long componentId : componentIds) {
+            deleteBatch.bind("componentId", componentId).add();
+        }
+
+        deleteBatch.execute();
+
+        if (updates.isEmpty()) {
+            return;
+        }
+
+        final PreparedBatch batch = getHandle().prepareBatch("""
+            INSERT INTO "COMPONENTLICENSES" (
+                "COMPONENT_ID",
+                "LICENSE_ID",
+                "LICENSE",
+                "LICENSE_EXPRESSION",
+                "LICENSE_URL",
+                "ORDINALITY",
+                "ACKNOWLEDGEMENT"
+            )
+            VALUES (
+                :componentId,
+                :licenseId,
+                :license,
+                :licenseExpression,
+                :licenseUrl,
+                :ordinality,
+                :acknowledgement
+            )
+            """);
+
+        for (final ComponentLicenseRow update : updates) {
+            batch.bind("componentId", update.componentId())
+                    .bind("licenseId", update.licenseId())
+                    .bind("license", update.license())
+                    .bind("licenseExpression", update.licenseExpression())
+                    .bind("licenseUrl", update.licenseUrl())
+                    .bind("ordinality", update.ordinality())
+                    .bind("acknowledgement", update.acknowledgement())
+                    .add();
+        }
+
+        batch.execute();
+    }
+
+    public record LicenseRow(
+        long id,
+        UUID uuid,
+        String licenseId,
+        String name,
+        boolean customLicense,
+        boolean fsfLibre,
+        boolean osiApproved) {}
+
+    default Map<Long, LicenseRow> getLicenseRowsByIds(Collection<Long> licenseIds) {
+        if (licenseIds.isEmpty()) {
+            return Map.of();
+        }
+
+        return getHandle()
+                .createQuery("""
+            SELECT "ID",
+                "UUID",
+                "LICENSEID",
+                "NAME",
+                "ISCUSTOMLICENSE",
+                "FSFLIBRE",
+                "ISOSIAPPROVED"
+            FROM "LICENSE"
+            WHERE "ID" = ANY(:licenseIds)
+            """)
+                .bindArray("licenseIds", Long.class, licenseIds)
+                .reduceResultSet(new HashMap<>(), (result, rs, ctx) -> {
+                    final var license = new LicenseRow(
+                            rs.getLong("ID"),
+                            UUID.fromString(rs.getString("UUID")),
+                            rs.getString("LICENSEID"),
+                            rs.getString("NAME"),
+                            rs.getBoolean("ISCUSTOMLICENSE"),
+                            rs.getBoolean("FSFLIBRE"),
+                            rs.getBoolean("ISOSIAPPROVED"));
+
+                    result.put(license.id(), license);
+                    return result;
+                });
+    }
+
+    default Map<String, Long> getLicenseIdsByIdOrName(Collection<String> idsOrNames) {
+        if (idsOrNames.isEmpty()) {
+            return Map.of();
+        }
+
+        // Multiple licenses can share a name, in which case the one with the lowest license ID wins.
+        return handle.createQuery(/* language=SQL */ """
+            SELECT DISTINCT ON (t.id_or_name)
+                   t.id_or_name
+                 , lic."ID"
+              FROM UNNEST(:idsOrNames) AS t(id_or_name)
+             INNER JOIN "LICENSE" AS lic
+                ON lic."LICENSEID" = t.id_or_name
+                OR lic."NAME" = t.id_or_name
+             ORDER BY t.id_or_name
+                    , lic."LICENSEID"
+            """)
+                .define(
+                        ATTRIBUTE_QUERY_NAME,
+                        "%s#getLicenseIdsByIdOrName".formatted(getClass().getSimpleName()))
+                .bindArray("idsOrNames", String.class, idsOrNames)
+                .map((rs, _) -> Map.entry(rs.getString("id_or_name"), rs.getLong("ID")))
+                .collectToMap(Map.Entry::getKey, Map.Entry::getValue);
+    }
+
 }

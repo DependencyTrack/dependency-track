@@ -146,20 +146,21 @@ public class ComponentsResource extends AbstractApiResource implements Component
         return inJdbiTransaction(getAlpineRequest(), handle -> {
             requireComponentAccess(handle, uuid);
             ComponentDao componentDao = handle.attach(ComponentDao.class);
-            final long componentId = componentDao.getComponentId(uuid);
+            ComponentLicenseDao componentLicenseDao = handle.attach(ComponentDao.class);
 
+            final long componentId = componentDao.getComponentId(uuid);
             final List<String> licenseIdentifiers = request.getLicenses().stream()
                     .map(licenseRequest -> StringUtils.trimToNull(licenseRequest.getLicense()))
                     .filter(identifier -> identifier != null)
                     .collect(Collectors.toList());
-            final Map<String, Long> licenseIdsByIdentifier = componentDao.getLicenseIdsByIdOrName(licenseIdentifiers);
-            final List<ComponentDao.ComponentLicenseRow> licenseRows =
+            final Map<String, Long> licenseIdsByIdentifier = componentLicenseDao.getLicenseIdsByIdOrName(licenseIdentifiers);
+            final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows =
                     buildComponentLicenseRows(componentId, request.getLicenses(), licenseIdsByIdentifier);
-            final ComponentDao.ComponentLicenseRow legacyLicense =
+            
+            final ComponentLicenseDao.ComponentLicenseRow legacyLicense =
                     licenseRows.isEmpty() ? null : licenseRows.getFirst();
-
             componentDao.updateComponent(toComponentUpdate(uuid, request, legacyLicense));
-            componentDao.replaceComponentLicenses(List.of(componentId), licenseRows);
+            componentLicenseDao.replaceComponentLicenses(List.of(componentId), licenseRows);
 
             LOGGER.info(SecurityMarkers.SECURITY_AUDIT, "Component updated: {}", request.getName());
             return Response.ok().build();
@@ -398,13 +399,35 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
         qm.createComponent(component, true);
 
-        useJdbiHandle(qm, handle -> handle.attach(ComponentLicenseDao.class).replaceAll(component));
+        final List<ComponentDao.ComponentLicenseRow> licenseRows;
+        if (component.getResolvedLicense() == null
+                && component.getLicense() == null
+                && component.getLicenseExpression() == null
+                && component.getLicenseUrl() == null) {
+            licenseRows = List.of();
+        } else {
+            licenseRows = List.of(new ComponentDao.ComponentLicenseRow(
+                    component.getId(),
+                    component.getResolvedLicense() != null
+                            ? component.getResolvedLicense().getId()
+                            : null,
+                    component.getLicense(),
+                    component.getLicenseExpression(),
+                    component.getLicenseUrl(),
+                    1,
+                    "DECLARED"));
+        }
+
+        useJdbiHandle(
+                qm,
+                handle -> handle.attach(ComponentDao.class)
+                        .replaceComponentLicenses(List.of(component.getId()), licenseRows));
 
         return component;
     }
 
     private ComponentDao.ComponentUpdate toComponentUpdate(
-            UUID uuid, UpdateComponentRequest request, ComponentDao.ComponentLicenseRow legacyLicense) {
+            UUID uuid, UpdateComponentRequest request, ComponentLicenseDao.ComponentLicenseRow legacyLicense) {
 
         ComponentDao.ComponentHashes hashes = request.getHashes() != null
                 ? new ComponentDao.ComponentHashes(
@@ -475,7 +498,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
         }
     }
 
-    private List<ComponentDao.ComponentLicenseRow> buildComponentLicenseRows(
+    private List<ComponentLicenseDao.ComponentLicenseRow> buildComponentLicenseRows(
             final long componentId,
             final List<UpdateComponentLicenseRequest> licenseRequests,
             final Map<String, Long> licenseIdsByIdentifier) {
@@ -483,7 +506,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
             return List.of();
         }
 
-        final Map<String, ComponentDao.ComponentLicenseRow> rowsByKey = new LinkedHashMap<>();
+        final Map<String, ComponentLicenseDao.ComponentLicenseRow> rowsByKey = new LinkedHashMap<>();
 
         for (final UpdateComponentLicenseRequest request : licenseRequests) {
             final String license = StringUtils.trimToNull(request.getLicense());
@@ -503,7 +526,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
             rowsByKey.putIfAbsent(
                     key,
-                    new ComponentDao.ComponentLicenseRow(
+                    new ComponentLicenseDao.ComponentLicenseRow(
                             null,
                             componentId,
                             licenseId,
@@ -514,11 +537,11 @@ public class ComponentsResource extends AbstractApiResource implements Component
                             request.getAcknowledgement().name()));
         }
 
-        final List<ComponentDao.ComponentLicenseRow> licenseRows = new ArrayList<>(rowsByKey.size());
+        final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows = new ArrayList<>(rowsByKey.size());
 
         int ordinality = 1;
-        for (final ComponentDao.ComponentLicenseRow row : rowsByKey.values()) {
-            licenseRows.add(new ComponentDao.ComponentLicenseRow(
+        for (final ComponentLicenseDao.ComponentLicenseRow row : rowsByKey.values()) {
+            licenseRows.add(new ComponentLicenseDao.ComponentLicenseRow(
                     row.id(),
                     row.componentId(),
                     row.licenseId(),

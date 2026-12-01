@@ -2134,6 +2134,46 @@ class DexEngineImplTest {
     class ContinueAsNewTest {
 
         @Test
+        void shouldCancelRunWhenCancellationArrivesInTaskThatContinuesAsNew() {
+            registerWorkflow("foo", stringConverter(), voidConverter(), (ctx, arg) -> {
+                if (arg == null) {
+                    ctx.continueAsNew(new ContinueAsNewOptions<String>().withArgument("next"));
+                }
+                return null;
+            });
+            registerWorkflowWorker("workflow-worker", 1);
+
+            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("foo", 1));
+            engine.requestRunCancellation(runId, "Stop it!");
+
+            engine.start();
+
+            awaitRunStatus(runId, WorkflowRunStatus.CANCELLED);
+        }
+
+        @Test
+        void shouldSuspendRunWhenSuspensionArrivesInTaskThatContinuesAsNew() {
+            registerWorkflow("foo", stringConverter(), voidConverter(), (ctx, arg) -> {
+                if (arg == null) {
+                    ctx.continueAsNew(new ContinueAsNewOptions<String>().withArgument("next"));
+                }
+                return null;
+            });
+            registerWorkflowWorker("workflow-worker", 1);
+
+            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("foo", 1));
+            engine.requestRunSuspension(runId);
+
+            engine.start();
+
+            awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+
+            engine.requestRunResumption(runId);
+
+            awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+        }
+
+        @Test
         void shouldContinueAsNew() {
             registerWorkflow("foo", stringConverter(), stringConverter(), (ctx, arg) -> {
                 final int iteration = Integer.parseInt(arg);

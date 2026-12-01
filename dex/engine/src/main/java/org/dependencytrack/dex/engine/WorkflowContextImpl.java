@@ -356,7 +356,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         } catch (WorkflowRunCanceledError e) {
             cancel(requireNonNullElse(e.getMessage(), "Workflow run was canceled"));
         } catch (WorkflowRunContinuedAsNewError e) {
-            continueAsNew(e.getArgument());
+            onContinuedAsNew(e.getArgument());
         } catch (WorkflowRunDeterminismError | Exception e) {
             fail(e);
         }
@@ -365,6 +365,24 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
                 !isSuspended ? List.copyOf(pendingCommandByEventId.values()) : Collections.emptyList();
 
         return new WorkflowRunExecutionResult(commands, customStatus);
+    }
+
+    private void onContinuedAsNew(final @Nullable Payload argument) {
+        // Continuing as new discards the remaining events, which may hold control requests that must not be lost.
+        WorkflowEvent event;
+        while ((event = nextEvent()) != null) {
+            switch (event.getSubjectCase()) {
+                case RUN_CANCELED -> {
+                    cancel(event.getRunCanceled().getReason());
+                    return;
+                }
+                case RUN_SUSPENDED -> isSuspended = true;
+                case RUN_RESUMED -> isSuspended = false;
+                default -> {}
+            }
+        }
+
+        continueAsNew(argument);
     }
 
     @Nullable

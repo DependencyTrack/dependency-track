@@ -123,6 +123,10 @@ public interface WorkflowContext<A extends @Nullable Object> {
      * Restart this workflow with a truncated history.
      * <p>
      * May be used to prevent the history from growing too large.
+     * <p>
+     * External events that arrived before the restart, but were not consumed via
+     * {@link #waitForExternalEvent(String, PayloadConverter, Duration)}, are discarded.
+     * The restarted workflow does not receive them.
      *
      * @param options Options for the restarted workflow.
      */

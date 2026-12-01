@@ -387,6 +387,34 @@ class DexEngineImplTest {
     }
 
     @Test
+    void shouldFailSuspendedWorkflowRunOnNonDeterministicExecution() {
+        final var executionCounter = new AtomicInteger(0);
+
+        registerWorkflow("test", (ctx, _) -> {
+            final String activityName = executionCounter.incrementAndGet() == 1 ? "abc" : "def";
+            ctx.callActivity(
+                            activityName,
+                            ACTIVITY_TASK_QUEUE,
+                            null,
+                            voidConverter(),
+                            voidConverter(),
+                            RetryPolicy.ofDefault())
+                    .await();
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.requestRunSuspension(runId);
+
+        awaitRunStatus(runId, WorkflowRunStatus.FAILED);
+    }
+
+    @Test
     void shouldFailWorkflowRunWhenCancelled() {
         registerWorkflow("test", (ctx, _) -> {
             // Sleep for a moment so we get an opportunity to cancel the run.
@@ -764,6 +792,19 @@ class DexEngineImplTest {
         engine.requestRunCancellation(runId, "someReason");
 
         awaitRunStatus(runId, WorkflowRunStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldCompleteRunWhenItReturnsBeforeSuspensionTakesEffect() {
+        registerWorkflow("test", (_, _) -> null);
+        registerWorkflowWorker("workflow-worker", 1);
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+        engine.requestRunSuspension(runId);
+
+        engine.start();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED, Duration.ofSeconds(5));
     }
 
     @Test

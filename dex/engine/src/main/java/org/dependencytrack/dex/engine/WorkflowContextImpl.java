@@ -464,6 +464,11 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     private void onRunSuspended(final WorkflowEvent ignored) {
+        if (hasPendingCompletion()) {
+            logger().debug("Completed before the suspension took effect");
+            return;
+        }
+
         logger().debug("Suspended");
         isSuspended = true;
     }

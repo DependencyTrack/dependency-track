@@ -27,11 +27,12 @@ message Failure {
   optional string message = 1;
   optional string stack_trace = 2;
   optional Failure cause = 3;
+  reserved 28;
+  reserved "side_effect_failure_details";
   oneof failure_details {
     ActivityFailureDetails activity_failure_details = 25;
     ApplicationFailureDetails application_failure_details = 26;
     CancellationFailureDetails cancellation_failure_details = 27;
-    SideEffectFailureDetails side_effect_failure_details = 28;
     ChildWorkflowFailureDetails child_workflow_failure_details = 29;
     InternalFailureDetails internal_failure_details = 30;
   }
@@ -47,10 +48,6 @@ message ApplicationFailureDetails {
 
 message CancellationFailureDetails {
   string reason = 1;
-}
-
-message SideEffectFailureDetails {
-  string side_effect_name = 1;
 }
 
 message ChildWorkflowFailureDetails {

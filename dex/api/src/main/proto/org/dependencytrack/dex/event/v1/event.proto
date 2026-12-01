@@ -40,6 +40,9 @@ message WorkflowEvent {
   // When the event occurred.
   google.protobuf.Timestamp timestamp = 2;
 
+  reserved 150;
+  reserved "side_effect_executed";
+
   // Subject of the event.
   oneof subject {
     WorkflowTaskStarted workflow_task_started = 25;
@@ -62,8 +65,6 @@ message WorkflowEvent {
 
     TimerCreated timer_created = 125;
     TimerElapsed timer_elapsed = 126;
-
-    SideEffectExecuted side_effect_executed = 150;
 
     ExternalEventReceived external_event_received = 151;
   }
@@ -254,15 +255,6 @@ message TimerCreated {
 message TimerElapsed {
   // ID of the event in the run's history that created the timer.
   int32 timer_created_event_id = 1;
-}
-
-// SideEffectExecuted informs about the execution of a side effect.
-message SideEffectExecuted {
-  // Name of the side effect.
-  string name = 1;
-
-  // Result of the side effect.
-  optional org.dependencytrack.dex.payload.v1.Payload result = 2;
 }
 
 // ExternalEventReceived informs about the reception of an external event.

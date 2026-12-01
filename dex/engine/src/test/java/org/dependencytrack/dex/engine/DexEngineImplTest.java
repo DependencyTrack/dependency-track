@@ -1188,109 +1188,6 @@ class DexEngineImplTest {
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
     }
 
-    @Nested
-    class SideEffectTest {
-
-        @Test
-        void shouldRecordSideEffectResult() {
-            final var sideEffectInvocationCounter = new AtomicInteger();
-
-            registerWorkflow("test", (ctx, _) -> {
-                ctx.executeSideEffect("sideEffect", sideEffectInvocationCounter::incrementAndGet)
-                        .await();
-
-                ctx.createTimer("sleep", Duration.ofMillis(10)).await();
-                return null;
-            });
-            registerWorkflowWorker("workflow-worker", 1);
-            engine.start();
-
-            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
-
-            awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
-
-            assertThat(sideEffectInvocationCounter.get()).isEqualTo(1);
-
-            final Stream<WorkflowEvent> historyEvents =
-                    engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
-                            .map(WorkflowRunHistoryEntry::event);
-            assertThat(historyEvents)
-                    .satisfiesExactly(
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
-                            entry -> {
-                                assertThat(entry.getSubjectCase())
-                                        .isEqualTo(WorkflowEvent.SubjectCase.SIDE_EFFECT_EXECUTED);
-                                assertThat(entry.getSideEffectExecuted().getName())
-                                        .isEqualTo("sideEffect");
-                            },
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.TIMER_CREATED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.TIMER_ELAPSED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
-        }
-
-        @Test
-        void shouldNotAllowNestedSideEffects() {
-            registerWorkflow("test", (ctx, _) -> {
-                ctx.executeSideEffect(
-                                "outerSideEffect",
-                                () -> ctx.executeSideEffect("nestedSideEffect", () -> {})
-                                        .await())
-                        .await();
-                return null;
-            });
-            registerWorkflowWorker("workflow-worker", 1);
-            engine.start();
-
-            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
-
-            awaitRunStatus(runId, WorkflowRunStatus.FAILED);
-
-            final Stream<WorkflowEvent> historyEvents =
-                    engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
-                            .map(WorkflowRunHistoryEntry::event);
-            assertThat(historyEvents)
-                    .satisfiesExactly(
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
-                            entry -> {
-                                assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
-                                assertThat(entry.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
-                                assertThat(entry.getRunCompleted().getFailure().hasSideEffectFailureDetails())
-                                        .isTrue();
-                                assertThat(entry.getRunCompleted()
-                                                .getFailure()
-                                                .getCause()
-                                                .hasApplicationFailureDetails())
-                                        .isTrue();
-                                assertThat(entry.getRunCompleted()
-                                                .getFailure()
-                                                .getCause()
-                                                .getMessage())
-                                        .isEqualTo("Nested side effects are not allowed");
-                            },
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
-        }
-    }
-
     @Test
     void shouldCallActivity() {
         registerWorkflow("test", (ctx, _) -> {
@@ -2528,8 +2425,8 @@ class DexEngineImplTest {
         @Test
         void shouldListRunHistory() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2554,18 +2451,16 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.nextPageToken()).isNotNull();
         }
 
         @Test
         void shouldListRunHistoryInDescOrder() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2583,8 +2478,7 @@ class DexEngineImplTest {
                             entry -> assertThat(entry.event().hasWorkflowTaskCompleted())
                                     .isTrue(),
                             entry -> assertThat(entry.event().hasRunCompleted()).isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.items())
                     .extracting(WorkflowRunHistoryEntry::sequenceNumber)
                     .isSortedAccordingTo(Comparator.reverseOrder());
@@ -2597,8 +2491,7 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
                             entry -> assertThat(entry.event().hasRunStarted()).isTrue());
             assertThat(historyPage.items())
                     .extracting(WorkflowRunHistoryEntry::sequenceNumber)
@@ -2610,8 +2503,8 @@ class DexEngineImplTest {
         @Test
         void shouldListRunHistoryFromSequenceNumber() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2637,18 +2530,16 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.nextPageToken()).isNotNull();
         }
 
         @Test
         void shouldListRunHistoryFromSequenceNumberInDescOrder() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);

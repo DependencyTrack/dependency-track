@@ -25,8 +25,7 @@ public abstract sealed class FailureException extends RuntimeException
                 ApplicationFailureException,
                 CancellationFailureException,
                 ChildWorkflowFailureException,
-                InternalFailureException,
-                SideEffectFailureException {
+                InternalFailureException {
 
     private final @Nullable String originalMessage;
 

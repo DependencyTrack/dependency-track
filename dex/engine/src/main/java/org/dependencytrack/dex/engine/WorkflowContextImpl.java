@@ -765,6 +765,15 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     private void cancel(final String reason) {
+        isSuspended = false;
+
+        if (hasPendingCompletion()) {
+            logger().debug("Workflow run {}/{} completed before the cancellation took effect", workflowName, runId);
+            return;
+        }
+
+        pendingCommandByEventId.clear();
+
         if (logger().isDebugEnabled()) {
             logger().debug("Workflow run {}/{} canceled", workflowName, runId);
         }
@@ -778,8 +787,10 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
                         customStatus,
                         /* result */ null,
                         FailureConverter.toFailure(new CancellationFailureException(reason))));
+    }
 
-        isSuspended = false;
+    private boolean hasPendingCompletion() {
+        return pendingCommandByEventId.values().stream().anyMatch(CompleteRunCommand.class::isInstance);
     }
 
     private void complete(final @Nullable R result) {
@@ -811,6 +822,9 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         if (logger().isDebugEnabled()) {
             logger().debug("Workflow run {}/{} failed", workflowName, runId, exception);
         }
+
+        // Commands from a non-deterministic execution may reuse event IDs of tasks that still exist.
+        pendingCommandByEventId.clear();
 
         final int eventId = currentEventId++;
         pendingCommandByEventId.put(

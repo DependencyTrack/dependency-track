@@ -333,8 +333,6 @@ class DexEngineImplTest {
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
                         event -> assertThat(event.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.ACTIVITY_TASK_COMPLETED),
-                        event -> assertThat(event.getSubjectCase())
-                                .isEqualTo(WorkflowEvent.SubjectCase.ACTIVITY_TASK_CREATED),
                         event -> {
                             assertThat(event.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
                             assertThat(event.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
@@ -343,6 +341,49 @@ class DexEngineImplTest {
                         },
                         event -> assertThat(event.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
+    }
+
+    @Test
+    void shouldFailWorkflowRunOnNonDeterministicExecutionAfterReturning() {
+        final var executionCounter = new AtomicInteger(0);
+
+        registerWorkflow("test", (ctx, _) -> {
+            if (executionCounter.incrementAndGet() == 1) {
+                ctx.callActivity(
+                                "abc",
+                                ACTIVITY_TASK_QUEUE,
+                                null,
+                                voidConverter(),
+                                voidConverter(),
+                                RetryPolicy.ofDefault())
+                        .await();
+            } else {
+                ctx.callActivity(
+                        "def", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            }
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.requestRunCancellation(runId, "Stop it!");
+
+        awaitRunStatus(runId, WorkflowRunStatus.FAILED);
+
+        final List<WorkflowEvent> runCompletedEvents =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100)).items().stream()
+                        .map(WorkflowRunHistoryEntry::event)
+                        .filter(WorkflowEvent::hasRunCompleted)
+                        .toList();
+        assertThat(runCompletedEvents).satisfiesExactly(event -> {
+            assertThat(event.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
+            assertThat(event.getRunCompleted().getFailure().getMessage())
+                    .startsWith("Detected non-deterministic workflow execution");
+        });
     }
 
     @Test
@@ -393,6 +434,36 @@ class DexEngineImplTest {
                             assertThat(entry.getRunCompleted().hasResult()).isFalse();
                             assertThat(entry.getRunCompleted().getFailure().getMessage())
                                     .isEqualTo("Stop it!");
+                        },
+                        entry -> assertThat(entry.getSubjectCase())
+                                .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
+    }
+
+    @Test
+    void shouldCompleteRunWhenItReturnsBeforeCancellationTakesEffect() {
+        registerWorkflow("test", stringConverter(), stringConverter(), (_, _) -> "someResult");
+        registerWorkflowWorker("workflow-worker", 1);
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+        engine.requestRunCancellation(runId, "Stop it!");
+
+        engine.start();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+
+        final Stream<WorkflowEvent> historyEvents =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
+                        .map(WorkflowRunHistoryEntry::event);
+        assertThat(historyEvents)
+                .satisfiesExactly(
+                        entry -> assertThat(entry.getSubjectCase())
+                                .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CANCELED),
+                        entry -> {
+                            assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
+                            assertThat(entry.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_COMPLETED);
                         },
                         entry -> assertThat(entry.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
@@ -575,6 +646,27 @@ class DexEngineImplTest {
                         },
                         entry -> assertThat(entry.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
+    }
+
+    @Test
+    void shouldNotCreateChildRunWhenParentRunIsCancelledInSameTask() {
+        registerWorkflow("parent", (ctx, _) -> {
+            ctx.callChildWorkflow("child", 1, null, WORKFLOW_TASK_QUEUE, null, null, voidConverter(), voidConverter())
+                    .await();
+            return null;
+        });
+        registerWorkflow("child", (_, _) -> null);
+        registerWorkflowWorker("workflow-worker", 2);
+
+        final UUID parentRunId = engine.createRun(new CreateWorkflowRunRequest<>("parent", 1));
+        engine.requestRunCancellation(parentRunId, "Stop it!");
+
+        engine.start();
+
+        awaitRunStatus(parentRunId, WorkflowRunStatus.CANCELLED);
+
+        assertThat(engine.countRuns(new CountWorkflowRunsRequest("child", null, 10)))
+                .isZero();
     }
 
     @Test

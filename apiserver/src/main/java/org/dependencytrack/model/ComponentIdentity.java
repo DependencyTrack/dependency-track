@@ -172,8 +172,6 @@ public class ComponentIdentity {
         return scope;
     }
 
-    // CycloneDX defaults omitted component scopes to REQUIRED. Normalize only for identity
-    // matching, retaining the original scope for dependency JSON serialization.
     private Scope scopeForIdentity() {
         return objectType == ObjectType.COMPONENT ? Objects.requireNonNullElse(scope, Scope.REQUIRED) : scope;
     }

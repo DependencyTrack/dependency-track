@@ -105,7 +105,8 @@ public class ComponentIdentity {
         this.name = component.getName();
         this.version = component.getVersion();
         this.objectType = ObjectType.COMPONENT;
-        this.scope = Objects.requireNonNullElse(Scope.getMappedScope(component.getScope()), Scope.REQUIRED);
+        this.scope = Scope.getMappedScope(
+                Objects.requireNonNullElse(component.getScope(), org.cyclonedx.model.Component.Scope.REQUIRED));
     }
 
     public ComponentIdentity(final ServiceComponent service) {

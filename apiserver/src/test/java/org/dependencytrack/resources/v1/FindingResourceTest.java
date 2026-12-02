@@ -1125,6 +1125,10 @@ public class FindingResourceTest extends ResourceTest {
         v1.setCvssV2Vector("v-cvssV2-vector");
         v1.setCvssV3BaseScore(BigDecimal.valueOf(9.8));
         v1.setCvssV3Vector("v-cvssV3-vector");
+        v1.setOwaspRRLikelihoodScore(BigDecimal.valueOf(7.0));
+        v1.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(8.0));
+        v1.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(9.0));
+        v1.setOwaspRRVector("v-owasp-vector");
         qm.addVulnerability(v1, c1, "none");
 
         useJdbiHandle(handle -> handle.createUpdate("""
@@ -1136,6 +1140,11 @@ public class FindingResourceTest extends ResourceTest {
                                 , "SUPPRESSED"
                                 , "CVSSV2SCORE"
                                 , "CVSSV2VECTOR"
+                                , "OWASPSCORE"
+                                , "OWASPVECTOR"
+                                , "OWASPRRLIKELIHOODSCORE"
+                                , "OWASPRRTECHNICALIMPACTSCORE"
+                                , "OWASPRRBUSINESSIMPACTSCORE"
                                 , "SEVERITY"
                                 )
                                 SELECT "PROJECT_ID"
@@ -1145,6 +1154,11 @@ public class FindingResourceTest extends ResourceTest {
                                      , FALSE
                                      , 0.4
                                      , 'a-cvssV2-vector'
+                                     , 27.0
+                                     , 'a-owasp-vector'
+                                     , 5.0
+                                     , 6.25
+                                     , 4.25
                                      , 'HIGH'
                                   FROM "COMPONENT"
                                  WHERE "ID" = :componentId
@@ -1169,7 +1183,11 @@ public class FindingResourceTest extends ResourceTest {
                           "cvssV2Vector": "a-cvssV2-vector",
                           "severity": "HIGH",
                           "cvssV3BaseScore": 9.8,
-                          "cvssV3Vector": "v-cvssV3-vector"
+                          "cvssV3Vector": "v-cvssV3-vector",
+                          "owaspLikelihoodScore": 5.0,
+                          "owaspTechnicalImpactScore": 6.25,
+                          "owaspBusinessImpactScore": 4.25,
+                          "owaspRRVector": "a-owasp-vector"
                         }
                         """);
     }
@@ -1222,6 +1240,58 @@ public class FindingResourceTest extends ResourceTest {
         final String body = getPlainTextBody(response);
         assertThatJson(body).inPath("$[0].vulnerability.cvssV3Vector").isEqualTo("a-cvssV3-vector");
         assertThatJson(body).inPath("$[0].vulnerability.cvssV3BaseScore").isAbsent();
+    }
+
+    @Test
+    public void getFindingsByProjectWithScoreOnlyOwaspRatingOverride() {
+        initializeWithPermissions(Permissions.VIEW_VULNERABILITY);
+
+        final Project project = qm.createProject("Acme Example", null, "1.0", null, null, null, null, false);
+        final Component componentWithOverride = createComponent(project, "Component A", "1.0");
+        final Component componentWithoutOverride = createComponent(project, "Component B", "1.0");
+
+        final Vulnerability vuln = createVulnerability("Vuln-1", Severity.CRITICAL);
+        vuln.setOwaspRRLikelihoodScore(BigDecimal.valueOf(7.0));
+        vuln.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(8.0));
+        vuln.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRVector("v-owasp-vector");
+        qm.addVulnerability(vuln, componentWithOverride, "none");
+        qm.addVulnerability(vuln, componentWithoutOverride, "none");
+
+        useJdbiTransaction(handle -> {
+            final var dao = handle.attach(FindingAnalysisDao.class);
+            dao.makeAnalysis(new MakeAnalysisCommand(componentWithOverride.getId(), vuln.getId())
+                    .withOwasp(null, new BigDecimal("27.0")));
+            dao.makeAnalysis(new MakeAnalysisCommand(componentWithoutOverride.getId(), vuln.getId())
+                    .withState(AnalysisState.IN_TRIAGE));
+        });
+
+        final Response response = jersey.target(V1_FINDING + "/project/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("2");
+        final String body = getPlainTextBody(response);
+        assertThatJson(body)
+                .inPath("$[0].vulnerability")
+                .isObject()
+                .doesNotContainKeys(
+                        "owaspLikelihoodScore",
+                        "owaspTechnicalImpactScore",
+                        "owaspBusinessImpactScore",
+                        "owaspRRVector");
+        assertThatJson(body)
+                .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                .inPath("$[1].vulnerability")
+                .isEqualTo(/* language=JSON */ """
+                        {
+                          "owaspLikelihoodScore": 7.0,
+                          "owaspTechnicalImpactScore": 8.0,
+                          "owaspBusinessImpactScore": 9.0,
+                          "owaspRRVector": "v-owasp-vector"
+                        }
+                        """);
     }
 
     @Test
@@ -1399,6 +1469,119 @@ public class FindingResourceTest extends ResourceTest {
         assertEquals(
                 p2.getUuid().toString(),
                 json.getJsonObject(4).getJsonObject("component").getString("project"));
+    }
+
+    @Test
+    public void getAllFindingsWithRatingOverride() {
+        initializeWithPermissions(Permissions.VIEW_VULNERABILITY);
+
+        final Project project = qm.createProject("Acme Example", null, "1.0", null, null, null, null, false);
+        final Component component = createComponent(project, "Component A", "1.0");
+
+        final Vulnerability vuln = createVulnerability("Vuln-1", Severity.CRITICAL);
+        vuln.setPublished(new Date());
+        vuln.setOwaspRRLikelihoodScore(BigDecimal.valueOf(7.0));
+        vuln.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(8.0));
+        vuln.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRVector("v-owasp-vector");
+        qm.addVulnerability(vuln, component, "none");
+
+        useJdbiHandle(handle -> handle.createUpdate("""
+                                INSERT INTO "ANALYSIS" (
+                                  "PROJECT_ID"
+                                , "COMPONENT_ID"
+                                , "VULNERABILITY_ID"
+                                , "STATE"
+                                , "SUPPRESSED"
+                                , "OWASPSCORE"
+                                , "OWASPVECTOR"
+                                , "OWASPRRLIKELIHOODSCORE"
+                                , "OWASPRRTECHNICALIMPACTSCORE"
+                                , "OWASPRRBUSINESSIMPACTSCORE"
+                                )
+                                SELECT "PROJECT_ID"
+                                     , "ID"
+                                     , :vulnId
+                                     , 'EXPLOITABLE'
+                                     , FALSE
+                                     , 27.0
+                                     , 'a-owasp-vector'
+                                     , 5.0
+                                     , 6.25
+                                     , 4.25
+                                  FROM "COMPONENT"
+                                 WHERE "ID" = :componentId
+                                """)
+                .bind("componentId", component.getId())
+                .bind("vulnId", vuln.getId())
+                .execute());
+
+        final Response response =
+                jersey.target(V1_FINDING).request().header(X_API_KEY, apiKey).get();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("1");
+        assertThatJson(getPlainTextBody(response))
+                .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                .inPath("$[0].vulnerability")
+                .isEqualTo(/* language=JSON */ """
+                        {
+                          "owaspLikelihoodScore": 5.0,
+                          "owaspTechnicalImpactScore": 6.25,
+                          "owaspBusinessImpactScore": 4.25,
+                          "owaspRRVector": "a-owasp-vector"
+                        }
+                        """);
+    }
+
+    @Test
+    public void getAllFindingsWithScoreOnlyOwaspRatingOverride() {
+        initializeWithPermissions(Permissions.VIEW_VULNERABILITY);
+
+        final Project project = qm.createProject("Acme Example", null, "1.0", null, null, null, null, false);
+        final Component componentWithOverride = createComponent(project, "Component A", "1.0");
+        final Component componentWithoutOverride = createComponent(project, "Component B", "1.0");
+
+        final Vulnerability vuln = createVulnerability("Vuln-1", Severity.CRITICAL);
+        vuln.setPublished(new Date());
+        vuln.setOwaspRRLikelihoodScore(BigDecimal.valueOf(7.0));
+        vuln.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(8.0));
+        vuln.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRVector("v-owasp-vector");
+        qm.addVulnerability(vuln, componentWithOverride, "none");
+        qm.addVulnerability(vuln, componentWithoutOverride, "none");
+
+        useJdbiTransaction(handle -> {
+            final var dao = handle.attach(FindingAnalysisDao.class);
+            dao.makeAnalysis(new MakeAnalysisCommand(componentWithOverride.getId(), vuln.getId())
+                    .withOwasp(null, new BigDecimal("27.0")));
+            dao.makeAnalysis(new MakeAnalysisCommand(componentWithoutOverride.getId(), vuln.getId())
+                    .withState(AnalysisState.IN_TRIAGE));
+        });
+
+        final Response response =
+                jersey.target(V1_FINDING).request().header(X_API_KEY, apiKey).get();
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("2");
+        final String body = getPlainTextBody(response);
+        assertThatJson(body)
+                .inPath("$[0].vulnerability")
+                .isObject()
+                .doesNotContainKeys(
+                        "owaspLikelihoodScore",
+                        "owaspTechnicalImpactScore",
+                        "owaspBusinessImpactScore",
+                        "owaspRRVector");
+        assertThatJson(body)
+                .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                .inPath("$[1].vulnerability")
+                .isEqualTo(/* language=JSON */ """
+                        {
+                          "owaspLikelihoodScore": 7.0,
+                          "owaspTechnicalImpactScore": 8.0,
+                          "owaspBusinessImpactScore": 9.0,
+                          "owaspRRVector": "v-owasp-vector"
+                        }
+                        """);
     }
 
     @Test

@@ -40,6 +40,11 @@ import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import us.springett.owasp.riskrating.MissingFactorException;
+import us.springett.owasp.riskrating.OwaspRiskRating;
+import us.springett.owasp.riskrating.Score;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -80,7 +85,56 @@ public interface FindingAnalysisDao extends SqlObject {
             @Nullable String cvssV4Vector,
             @Nullable BigDecimal cvssV4Score,
             @Nullable String owaspVector,
-            @Nullable BigDecimal owaspScore) {}
+            @Nullable BigDecimal owaspScore,
+            @Nullable BigDecimal owaspRRLikelihoodScore,
+            @Nullable BigDecimal owaspRRTechnicalImpactScore,
+            @Nullable BigDecimal owaspRRBusinessImpactScore) {}
+
+    record OwaspRRScores(
+            @Nullable BigDecimal likelihoodScore,
+            @Nullable BigDecimal technicalImpactScore,
+            @Nullable BigDecimal businessImpactScore) {
+
+        private static final Logger LOGGER = LoggerFactory.getLogger(FindingAnalysisDao.class);
+        private static final OwaspRRScores NONE = new OwaspRRScores(null, null, null);
+
+        static OwaspRRScores of(Analysis analysis) {
+            return new OwaspRRScores(
+                    analysis.owaspRRLikelihoodScore(),
+                    analysis.owaspRRTechnicalImpactScore(),
+                    analysis.owaspRRBusinessImpactScore());
+        }
+
+        static OwaspRRScores fromVector(@Nullable String vector) {
+            if (vector == null) {
+                return NONE;
+            }
+
+            final Score score;
+            try {
+                score = OwaspRiskRating.fromVector(vector).calculateScore();
+            } catch (IllegalArgumentException | MissingFactorException e) {
+                // Vectors are stored as received, and not all of them can be scored.
+                LOGGER.debug("Failed to derive OWASP RR scores from vector {}", vector, e);
+                return NONE;
+            }
+
+            return new OwaspRRScores(
+                    BigDecimal.valueOf(score.getLikelihoodScore()),
+                    BigDecimal.valueOf(score.getTechnicalImpactScore()),
+                    BigDecimal.valueOf(score.getBusinessImpactScore()));
+        }
+
+        boolean isEqualByComparingTo(OwaspRRScores other) {
+            return isEqualByComparingTo(likelihoodScore, other.likelihoodScore)
+                    && isEqualByComparingTo(technicalImpactScore, other.technicalImpactScore)
+                    && isEqualByComparingTo(businessImpactScore, other.businessImpactScore);
+        }
+
+        private static boolean isEqualByComparingTo(@Nullable BigDecimal left, @Nullable BigDecimal right) {
+            return left == null ? right == null : right != null && left.compareTo(right) == 0;
+        }
+    }
 
     record UpsertAnalysisCommand(
             long projectId,
@@ -163,6 +217,9 @@ public interface FindingAnalysisDao extends SqlObject {
                 , "CVSSV4SCORE"
                 , "OWASPVECTOR"
                 , "OWASPSCORE"
+                , "OWASPRRLIKELIHOODSCORE"
+                , "OWASPRRTECHNICALIMPACTSCORE"
+                , "OWASPRRBUSINESSIMPACTSCORE"
         """)
     @GetGeneratedKeys
     @Nullable
@@ -187,6 +244,9 @@ public interface FindingAnalysisDao extends SqlObject {
              , "CVSSV4SCORE"
              , "OWASPVECTOR"
              , "OWASPSCORE"
+             , "OWASPRRLIKELIHOODSCORE"
+             , "OWASPRRTECHNICALIMPACTSCORE"
+             , "OWASPRRBUSINESSIMPACTSCORE"
           FROM "ANALYSIS"
          WHERE "COMPONENT_ID" = :componentId
            AND "VULNERABILITY_ID" = :vulnDbId
@@ -204,6 +264,9 @@ public interface FindingAnalysisDao extends SqlObject {
              , "SUPPRESSED" = :suppressed
              , "OWASPVECTOR" = :owaspVector
              , "OWASPSCORE" = :owaspScore
+             , "OWASPRRLIKELIHOODSCORE" = :owaspRRLikelihoodScore
+             , "OWASPRRTECHNICALIMPACTSCORE" = :owaspRRTechnicalImpactScore
+             , "OWASPRRBUSINESSIMPACTSCORE" = :owaspRRBusinessImpactScore
          WHERE "ID" = :id
         """)
     void updateAnalysis(@BindMethods Analysis analysis);
@@ -249,6 +312,15 @@ public interface FindingAnalysisDao extends SqlObject {
 
         final boolean owaspScoreChanged = command.owaspScore() != null
                 && (current.owaspScore() == null || command.owaspScore().compareTo(current.owaspScore()) != 0);
+        final String owaspVector = command.owaspVector() != null ? command.owaspVector() : current.owaspVector();
+        // An older version may have stored this vector without its scores, so derive them even when
+        // it is unchanged. Keep the stored ones when equal, so that 5 and 5.0 count as no change.
+        final OwaspRRScores currentOwaspRRScores = OwaspRRScores.of(current);
+        final OwaspRRScores derivedOwaspRRScores =
+                command.owaspVector() != null ? OwaspRRScores.fromVector(command.owaspVector()) : currentOwaspRRScores;
+        final OwaspRRScores owaspRRScores = derivedOwaspRRScores.isEqualByComparingTo(currentOwaspRRScores)
+                ? currentOwaspRRScores
+                : derivedOwaspRRScores;
         final var updated = new Analysis(
                 current.id(),
                 current.componentId(),
@@ -266,8 +338,11 @@ public interface FindingAnalysisDao extends SqlObject {
                 current.cvssV3Score(),
                 current.cvssV4Vector(),
                 current.cvssV4Score(),
-                command.owaspVector() != null ? command.owaspVector() : current.owaspVector(),
-                owaspScoreChanged ? command.owaspScore() : current.owaspScore());
+                owaspVector,
+                owaspScoreChanged ? command.owaspScore() : current.owaspScore(),
+                owaspRRScores.likelihoodScore(),
+                owaspRRScores.technicalImpactScore(),
+                owaspRRScores.businessImpactScore());
 
         final var comments = new ArrayList<String>();
         if (updated.state() != current.state()) {
@@ -341,6 +416,10 @@ public interface FindingAnalysisDao extends SqlObject {
             return Map.of();
         }
 
+        final List<OwaspRRScores> owaspRRScores = commands.stream()
+                .map(command -> OwaspRRScores.fromVector(command.owaspVector()))
+                .toList();
+
         return getHandle()
                 .createUpdate("""
                     WITH cte_vuln_policy AS (
@@ -368,6 +447,9 @@ public interface FindingAnalysisDao extends SqlObject {
                     , "CVSSV4SCORE"
                     , "OWASPVECTOR"
                     , "OWASPSCORE"
+                    , "OWASPRRLIKELIHOODSCORE"
+                    , "OWASPRRTECHNICALIMPACTSCORE"
+                    , "OWASPRRBUSINESSIMPACTSCORE"
                     )
                     SELECT project_id
                          , component_id
@@ -387,6 +469,9 @@ public interface FindingAnalysisDao extends SqlObject {
                          , cvss_v4_score
                          , owasp_vector
                          , owasp_score
+                         , owasp_rr_likelihood_score
+                         , owasp_rr_technical_impact_score
+                         , owasp_rr_business_impact_score
                       FROM UNNEST (
                         :projectIds
                       , :componentIds
@@ -406,6 +491,9 @@ public interface FindingAnalysisDao extends SqlObject {
                       , :cvssV4Scores
                       , :owaspVectors
                       , :owaspScores
+                      , :owaspRRLikelihoodScores
+                      , :owaspRRTechnicalImpactScores
+                      , :owaspRRBusinessImpactScores
                       ) AS t (
                         project_id
                       , component_id
@@ -425,6 +513,9 @@ public interface FindingAnalysisDao extends SqlObject {
                       , cvss_v4_score
                       , owasp_vector
                       , owasp_score
+                      , owasp_rr_likelihood_score
+                      , owasp_rr_technical_impact_score
+                      , owasp_rr_business_impact_score
                       )
                       LEFT JOIN cte_vuln_policy AS vp
                         ON vp."NAME" = t.vuln_policy_name
@@ -447,6 +538,9 @@ public interface FindingAnalysisDao extends SqlObject {
                       , "CVSSV4SCORE" = EXCLUDED."CVSSV4SCORE"
                       , "OWASPVECTOR" = EXCLUDED."OWASPVECTOR"
                       , "OWASPSCORE" = EXCLUDED."OWASPSCORE"
+                      , "OWASPRRLIKELIHOODSCORE" = EXCLUDED."OWASPRRLIKELIHOODSCORE"
+                      , "OWASPRRTECHNICALIMPACTSCORE" = EXCLUDED."OWASPRRTECHNICALIMPACTSCORE"
+                      , "OWASPRRBUSINESSIMPACTSCORE" = EXCLUDED."OWASPRRBUSINESSIMPACTSCORE"
                     WHERE (
                         a."VULNERABILITY_POLICY_ID"
                       , a."STATE"
@@ -463,6 +557,9 @@ public interface FindingAnalysisDao extends SqlObject {
                       , a."CVSSV4SCORE"
                       , a."OWASPVECTOR"
                       , a."OWASPSCORE"
+                      , a."OWASPRRLIKELIHOODSCORE"
+                      , a."OWASPRRTECHNICALIMPACTSCORE"
+                      , a."OWASPRRBUSINESSIMPACTSCORE"
                       ) IS DISTINCT FROM (
                         EXCLUDED."VULNERABILITY_POLICY_ID"
                       , EXCLUDED."STATE"
@@ -479,6 +576,9 @@ public interface FindingAnalysisDao extends SqlObject {
                       , EXCLUDED."CVSSV4SCORE"
                       , EXCLUDED."OWASPVECTOR"
                       , EXCLUDED."OWASPSCORE"
+                      , EXCLUDED."OWASPRRLIKELIHOODSCORE"
+                      , EXCLUDED."OWASPRRTECHNICALIMPACTSCORE"
+                      , EXCLUDED."OWASPRRBUSINESSIMPACTSCORE"
                       )
                     RETURNING "ID"
                             , "COMPONENT_ID"
@@ -520,6 +620,19 @@ public interface FindingAnalysisDao extends SqlObject {
                 .bindArray("cvssV4Scores", Double.class, columnValues(commands, UpsertAnalysisCommand::cvssV4Score))
                 .bindArray("owaspVectors", String.class, columnValues(commands, UpsertAnalysisCommand::owaspVector))
                 .bindArray("owaspScores", Double.class, columnValues(commands, UpsertAnalysisCommand::owaspScore))
+                .registerArrayType(BigDecimal.class, "numeric")
+                .bindArray(
+                        "owaspRRLikelihoodScores",
+                        BigDecimal.class,
+                        columnValues(owaspRRScores, OwaspRRScores::likelihoodScore))
+                .bindArray(
+                        "owaspRRTechnicalImpactScores",
+                        BigDecimal.class,
+                        columnValues(owaspRRScores, OwaspRRScores::technicalImpactScore))
+                .bindArray(
+                        "owaspRRBusinessImpactScores",
+                        BigDecimal.class,
+                        columnValues(owaspRRScores, OwaspRRScores::businessImpactScore))
                 .executeAndReturnGeneratedKeys()
                 .map((rs, _) -> Map.entry(
                         new FindingKey(rs.getLong("COMPONENT_ID"), rs.getLong("VULNERABILITY_ID")), rs.getLong("ID")))
@@ -583,6 +696,9 @@ public interface FindingAnalysisDao extends SqlObject {
              , "CVSSV4SCORE"
              , "OWASPVECTOR"
              , "OWASPSCORE"
+             , "OWASPRRLIKELIHOODSCORE"
+             , "OWASPRRTECHNICALIMPACTSCORE"
+             , "OWASPRRBUSINESSIMPACTSCORE"
           FROM "ANALYSIS"
          WHERE "PROJECT_ID" = :projectId
            AND ("COMPONENT_ID", "VULNERABILITY_ID")
@@ -619,6 +735,9 @@ public interface FindingAnalysisDao extends SqlObject {
              , "CVSSV4SCORE"
              , "OWASPVECTOR"
              , "OWASPSCORE"
+             , "OWASPRRLIKELIHOODSCORE"
+             , "OWASPRRTECHNICALIMPACTSCORE"
+             , "OWASPRRBUSINESSIMPACTSCORE"
           FROM "ANALYSIS"
          WHERE "PROJECT_ID" = :projectId
            AND "VULNERABILITY_POLICY_ID" IS NOT NULL

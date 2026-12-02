@@ -3395,9 +3395,9 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
                   v.cvssv2_base_score != 1.0 || v.cvssv2_vector != "cvssV2VectorOverride"
                     || v.cvssv3_base_score != 1.0 || v.cvssv3_vector != "cvssV3VectorOverride"
                     || v.cvssv4_score != 1.0 || v.cvssv4_vector != "cvssV4VectorOverride"
-                    || v.owasp_rr_likelihood_score != 1.0
-                    || v.owasp_rr_technical_impact_score != 1.0
-                    || v.owasp_rr_business_impact_score != 1.0
+                    || v.owasp_rr_likelihood_score != 5.0
+                    || v.owasp_rr_technical_impact_score != 6.25
+                    || v.owasp_rr_business_impact_score != 4.25
                     || v.owasp_rr_vector != "owaspVectorOverride")
                 """,
                 PolicyViolation.Type.SECURITY);
@@ -3449,6 +3449,9 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
                                 , "CVSSV4VECTOR"
                                 , "OWASPSCORE"
                                 , "OWASPVECTOR"
+                                , "OWASPRRLIKELIHOODSCORE"
+                                , "OWASPRRTECHNICALIMPACTSCORE"
+                                , "OWASPRRBUSINESSIMPACTSCORE"
                                 )
                                 SELECT "PROJECT_ID"
                                      , "ID"
@@ -3463,6 +3466,79 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
                                      , 'cvssV4VectorOverride'
                                      , 1.0
                                      , 'owaspVectorOverride'
+                                     , 5.0
+                                     , 6.25
+                                     , 4.25
+                                  FROM "COMPONENT"
+                                 WHERE "ID" = :componentId
+                                """)
+                .bind("componentId", componentWithOverride.getId())
+                .bind("vulnId", vuln.getId())
+                .execute());
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+
+        assertThat(qm.getAllPolicyViolations(componentWithoutOverride)).hasSize(1);
+        assertThat(qm.getAllPolicyViolations(componentWithOverride)).isEmpty();
+    }
+
+    @Test
+    void shouldNotEvaluateVulnerabilityOwaspRiskScoresWhenAnalysisOverridesOwaspScoreOnly() throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                """
+                vulns.exists(v,
+                  has(v.owasp_rr_likelihood_score)
+                    || has(v.owasp_rr_technical_impact_score)
+                    || has(v.owasp_rr_business_impact_score))
+                """,
+                PolicyViolation.Type.SECURITY);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var componentWithoutOverride = new Component();
+        componentWithoutOverride.setProject(project);
+        componentWithoutOverride.setName("acme-lib-a");
+        qm.persist(componentWithoutOverride);
+
+        final var componentWithOverride = new Component();
+        componentWithOverride.setProject(project);
+        componentWithOverride.setName("acme-lib-b");
+        qm.persist(componentWithOverride);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setOwaspRRLikelihoodScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(9.0));
+        vuln.setOwaspRRVector("owaspVector");
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, componentWithoutOverride, "internal");
+        qm.addVulnerability(vuln, componentWithOverride, "internal");
+
+        // A score without a vector, or with one the calculator rejects, yields no sub-scores.
+        useJdbiHandle(handle -> handle.createUpdate("""
+                                INSERT INTO "ANALYSIS" (
+                                  "PROJECT_ID"
+                                , "COMPONENT_ID"
+                                , "VULNERABILITY_ID"
+                                , "STATE"
+                                , "SUPPRESSED"
+                                , "OWASPSCORE"
+                                )
+                                SELECT "PROJECT_ID"
+                                     , "ID"
+                                     , :vulnId
+                                     , 'EXPLOITABLE'
+                                     , FALSE
+                                     , 27.0
                                   FROM "COMPONENT"
                                  WHERE "ID" = :componentId
                                 """)

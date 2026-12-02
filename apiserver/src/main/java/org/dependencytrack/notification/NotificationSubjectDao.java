@@ -126,21 +126,19 @@ public interface NotificationSubjectDao extends SqlObject {
                      THEN a."CVSSV4VECTOR"
                      ELSE v."CVSSV4VECTOR"
                    END AS "vulnCvssV4Vector"
-                  -- TODO: Analysis only has a single score, but OWASP RR defines multiple.
-                  --  How to handle this?
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRBUSINESSIMPACTSCORE"
                      ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                    END AS "vulnOwaspRrBusinessImpactScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRLIKELIHOODSCORE"
                      ELSE v."OWASPRRLIKELIHOODSCORE"
                    END AS "vulnOwaspRrLikelihoodScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRTECHNICALIMPACTSCORE"
                      ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                    END AS "vulnOwaspRrTechnicalImpactScore"
                  , CASE
@@ -256,17 +254,17 @@ public interface NotificationSubjectDao extends SqlObject {
                                END AS "vulnCvssV4Vector"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRBUSINESSIMPACTSCORE"
                                  ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                                END AS "vulnOwaspRrBusinessImpactScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRLIKELIHOODSCORE"
                                  ELSE v."OWASPRRLIKELIHOODSCORE"
                                END AS "vulnOwaspRrLikelihoodScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRTECHNICALIMPACTSCORE"
                                  ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                                END AS "vulnOwaspRrTechnicalImpactScore"
                              , CASE
@@ -404,17 +402,17 @@ public interface NotificationSubjectDao extends SqlObject {
                                END AS "vulnCvssV4Vector"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRBUSINESSIMPACTSCORE"
                                  ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                                END AS "vulnOwaspRrBusinessImpactScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRLIKELIHOODSCORE"
                                  ELSE v."OWASPRRLIKELIHOODSCORE"
                                END AS "vulnOwaspRrLikelihoodScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRTECHNICALIMPACTSCORE"
                                  ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                                END AS "vulnOwaspRrTechnicalImpactScore"
                              , CASE
@@ -597,17 +595,17 @@ public interface NotificationSubjectDao extends SqlObject {
                                END AS "vulnCvssV4Vector"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRBUSINESSIMPACTSCORE"
                                  ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                                END AS "vulnOwaspRrBusinessImpactScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRLIKELIHOODSCORE"
                                  ELSE v."OWASPRRLIKELIHOODSCORE"
                                END AS "vulnOwaspRrLikelihoodScore"
                              , CASE
                                  WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                                 THEN a."OWASPSCORE"
+                                 THEN a."OWASPRRTECHNICALIMPACTSCORE"
                                  ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                                END AS "vulnOwaspRrTechnicalImpactScore"
                              , CASE

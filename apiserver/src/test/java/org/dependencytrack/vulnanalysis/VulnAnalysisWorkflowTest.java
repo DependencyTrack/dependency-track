@@ -42,6 +42,7 @@ import org.dependencytrack.model.AnalysisJustification;
 import org.dependencytrack.model.AnalysisResponse;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Component;
+import org.dependencytrack.model.FindingKey;
 import org.dependencytrack.model.Project;
 import org.dependencytrack.model.Severity;
 import org.dependencytrack.model.Vulnerability;
@@ -576,12 +577,18 @@ class VulnAnalysisWorkflowTest extends PersistenceCapableTest {
         cvssV3Rating.setScore(3.7);
         cvssV3Rating.setSeverity(VulnerabilityPolicyRating.Severity.LOW);
 
+        final var owaspRating = new VulnerabilityPolicyRating();
+        owaspRating.setMethod(VulnerabilityPolicyRating.Method.OWASP);
+        owaspRating.setVector("SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5");
+        owaspRating.setScore(5.5);
+        owaspRating.setSeverity(VulnerabilityPolicyRating.Severity.LOW);
+
         createPolicy(
                 "testPolicy",
                 "testAuthor",
                 "has(component.name) && project.version != \"\"",
                 policyAnalysis,
-                List.of(cvssV3Rating));
+                List.of(cvssV3Rating, owaspRating));
 
         final UUID runId = workflowTest
                 .getEngine()
@@ -609,8 +616,20 @@ class VulnAnalysisWorkflowTest extends PersistenceCapableTest {
                             "Details: Policy details",
                             "Severity: UNASSIGNED → LOW",
                             "CVSSv3 Vector: (None) → CVSS:3.0/AV:N/AC:L/PR:L/UI:N/S:C/C:L/I:H/A:L",
-                            "CVSSv3 Score: (None) → 3.7");
+                            "CVSSv3 Score: (None) → 3.7",
+                            "OWASP Vector: (None) → SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5",
+                            "OWASP Score: (None) → 5.5");
         });
+
+        final long projectId = project.getId();
+        final var findingKey = new FindingKey(component.getId(), vuln.getId());
+        final FindingAnalysisDao.Analysis storedAnalysis =
+                withJdbiHandle(handle -> handle.attach(FindingAnalysisDao.class)
+                        .getAnalyses(projectId, List.of(findingKey))
+                        .get(findingKey));
+        assertThat(storedAnalysis.owaspRRLikelihoodScore()).isEqualByComparingTo("5.0");
+        assertThat(storedAnalysis.owaspRRTechnicalImpactScore()).isEqualByComparingTo("6.25");
+        assertThat(storedAnalysis.owaspRRBusinessImpactScore()).isEqualByComparingTo("4.25");
 
         assertThat(getNotificationOutbox())
                 .extracting(org.dependencytrack.notification.proto.v1.Notification::getGroup)
@@ -1078,6 +1097,9 @@ class VulnAnalysisWorkflowTest extends PersistenceCapableTest {
                                 , "CVSSV3SCORE"
                                 , "OWASPVECTOR"
                                 , "OWASPSCORE"
+                                , "OWASPRRLIKELIHOODSCORE"
+                                , "OWASPRRTECHNICALIMPACTSCORE"
+                                , "OWASPRRBUSINESSIMPACTSCORE"
                                 , "CVSSV4VECTOR"
                                 , "CVSSV4SCORE"
                                 , "SUPPRESSED"
@@ -1097,6 +1119,9 @@ class VulnAnalysisWorkflowTest extends PersistenceCapableTest {
                                      , 2.2
                                      , 'oldOwaspVector'
                                      , 3.3
+                                     , 5.0
+                                     , 6.25
+                                     , 4.25
                                      , 'oldCvssV4Vector'
                                      , 4.4
                                      , TRUE
@@ -1178,6 +1203,15 @@ class VulnAnalysisWorkflowTest extends PersistenceCapableTest {
                             "CVSSv4 Score: 4.4 → (None)",
                             "Unsuppressed");
         });
+
+        final var findingKey = new FindingKey(component.getId(), vulnA.getId());
+        final FindingAnalysisDao.Analysis resetAnalysis =
+                withJdbiHandle(handle -> handle.attach(FindingAnalysisDao.class)
+                        .getAnalyses(project.getId(), List.of(findingKey))
+                        .get(findingKey));
+        assertThat(resetAnalysis.owaspRRLikelihoodScore()).isNull();
+        assertThat(resetAnalysis.owaspRRTechnicalImpactScore()).isNull();
+        assertThat(resetAnalysis.owaspRRBusinessImpactScore()).isNull();
 
         // The manually applied analysis must not be touched.
         assertThat(getAnalysis(component, vulnB)).satisfies(a -> {

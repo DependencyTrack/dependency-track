@@ -20,6 +20,7 @@ package org.dependencytrack.model;
 
 import com.github.packageurl.PackageURL;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -103,6 +104,68 @@ public class ComponentIdentityTest {
                 false
             }
         };
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            value = {
+                "NULL, NULL, true",
+                "NULL, REQUIRED, true",
+                "REQUIRED, NULL, true",
+                "REQUIRED, REQUIRED, true",
+                "NULL, OPTIONAL, false",
+                "NULL, EXCLUDED, false",
+                "REQUIRED, OPTIONAL, false",
+                "REQUIRED, EXCLUDED, false",
+                "OPTIONAL, OPTIONAL, true",
+                "EXCLUDED, EXCLUDED, true",
+                "OPTIONAL, EXCLUDED, false"
+            },
+            nullValues = "NULL")
+    void testScopeIdentity(final Scope leftScope, final Scope rightScope, final boolean expectEqual) {
+        final var leftComponent = new Component();
+        leftComponent.setName("name");
+        leftComponent.setVersion("1.0");
+        leftComponent.setPurl("pkg:maven/group/name@1.0");
+        leftComponent.setScope(leftScope);
+
+        final var rightComponent = new Component();
+        rightComponent.setName("name");
+        rightComponent.setVersion("1.0");
+        rightComponent.setPurl("pkg:maven/group/name@1.0");
+        rightComponent.setScope(rightScope);
+
+        final var cdxComponent = new org.cyclonedx.model.Component();
+        cdxComponent.setName("name");
+        cdxComponent.setVersion("1.0");
+        cdxComponent.setPurl("pkg:maven/group/name@1.0");
+        if (rightScope != null) {
+            cdxComponent.setScope(org.cyclonedx.model.Component.Scope.valueOf(rightScope.name()));
+        }
+
+        final var left = new ComponentIdentity(leftComponent, true);
+        final var right = new ComponentIdentity(rightComponent, true);
+        final var incoming = new ComponentIdentity(cdxComponent);
+
+        assertThat(incoming).isEqualTo(right).hasSameHashCodeAs(right);
+        if (expectEqual) {
+            assertThat(left).isEqualTo(right).isEqualTo(incoming).hasSameHashCodeAs(right);
+            assertThat(right).isEqualTo(left);
+            assertThat(incoming).isEqualTo(left);
+        } else {
+            assertThat(left).isNotEqualTo(right).isNotEqualTo(incoming);
+            assertThat(right).isNotEqualTo(left);
+            assertThat(incoming).isNotEqualTo(left);
+        }
+        assertThat(leftComponent.getScope()).isEqualTo(leftScope);
+        assertThat(rightComponent.getScope()).isEqualTo(rightScope);
+        assertThat(left.getScope()).isEqualTo(leftScope);
+        assertThat(right.getScope()).isEqualTo(rightScope);
+        assertThat(incoming.getScope()).isEqualTo(rightScope);
+        assertThat(left.toJSON().path("scope").asText(null)).isEqualTo(leftScope == null ? null : leftScope.name());
+        assertThat(right.toJSON().path("scope").asText(null)).isEqualTo(rightScope == null ? null : rightScope.name());
+        assertThat(incoming.toJSON().path("scope").asText(null))
+                .isEqualTo(rightScope == null ? null : rightScope.name());
     }
 
     @ParameterizedTest

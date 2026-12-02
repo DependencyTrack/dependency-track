@@ -569,7 +569,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 """;
 
         final String explicitScope = ", \"scope\": \"required\"";
-        final byte[] initialBom = bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
+        final byte[] initialBom =
+                bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
         activity.execute(null, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
         assertBomProcessedNotification();
 
@@ -599,7 +600,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         assertThat(auditBefore).anyMatch(row -> row.contains("Historical audit comment"));
 
         truncateNotificationOutbox();
-        final byte[] reimportBom = bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
+        final byte[] reimportBom =
+                bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
         activity.execute(null, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
         assertBomProcessedNotification();
 

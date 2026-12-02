@@ -199,7 +199,8 @@ public class ComponentIdentity {
 
     @Override
     public int hashCode() {
-        return Objects.hash(objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scopeForIdentity());
+        return Objects.hash(
+                objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scopeForIdentity());
     }
 
     public ObjectNode toJSON() {

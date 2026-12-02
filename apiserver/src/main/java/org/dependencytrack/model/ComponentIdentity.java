@@ -82,7 +82,7 @@ public class ComponentIdentity {
         this.version = component.getVersion();
         this.uuid = component.getUuid();
         this.objectType = ObjectType.COMPONENT;
-        this.scope = Objects.requireNonNullElse(component.getScope(), Scope.REQUIRED);
+        this.scope = component.getScope();
     }
 
     public ComponentIdentity(final Component component, final boolean excludeUuid) {
@@ -105,8 +105,7 @@ public class ComponentIdentity {
         this.name = component.getName();
         this.version = component.getVersion();
         this.objectType = ObjectType.COMPONENT;
-        this.scope = Scope.getMappedScope(
-                Objects.requireNonNullElse(component.getScope(), org.cyclonedx.model.Component.Scope.REQUIRED));
+        this.scope = Scope.getMappedScope(component.getScope());
     }
 
     public ComponentIdentity(final ServiceComponent service) {
@@ -173,6 +172,12 @@ public class ComponentIdentity {
         return scope;
     }
 
+    // CycloneDX defaults omitted component scopes to REQUIRED. Normalize only for identity
+    // matching, retaining the original scope for dependency JSON serialization.
+    private Scope scopeForIdentity() {
+        return objectType == ObjectType.COMPONENT ? Objects.requireNonNullElse(scope, Scope.REQUIRED) : scope;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -191,12 +196,12 @@ public class ComponentIdentity {
                 && Objects.equals(name, that.name)
                 && Objects.equals(version, that.version)
                 && Objects.equals(uuid, that.uuid)
-                && Objects.equals(scope, that.scope);
+                && scopeForIdentity() == that.scopeForIdentity();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scope);
+        return Objects.hash(objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scopeForIdentity());
     }
 
     public ObjectNode toJSON() {

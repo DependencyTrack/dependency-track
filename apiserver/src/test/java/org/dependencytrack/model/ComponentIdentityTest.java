@@ -159,6 +159,12 @@ public class ComponentIdentityTest {
         }
         assertThat(leftComponent.getScope()).isEqualTo(leftScope);
         assertThat(rightComponent.getScope()).isEqualTo(rightScope);
+        assertThat(left.getScope()).isEqualTo(leftScope);
+        assertThat(right.getScope()).isEqualTo(rightScope);
+        assertThat(incoming.getScope()).isEqualTo(rightScope);
+        assertThat(left.toJSON().path("scope").asText(null)).isEqualTo(leftScope == null ? null : leftScope.name());
+        assertThat(right.toJSON().path("scope").asText(null)).isEqualTo(rightScope == null ? null : rightScope.name());
+        assertThat(incoming.toJSON().path("scope").asText(null)).isEqualTo(rightScope == null ? null : rightScope.name());
     }
 
     @ParameterizedTest

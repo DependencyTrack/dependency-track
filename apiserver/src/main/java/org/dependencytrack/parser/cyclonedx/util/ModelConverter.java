@@ -1441,6 +1441,7 @@ public class ModelConverter {
             case NOT_AFFECTED:
                 return AnalysisState.NOT_AFFECTED;
             case RESOLVED:
+            case RESOLVED_WITH_PEDIGREE:
                 return AnalysisState.RESOLVED;
             default:
                 return AnalysisState.NOT_SET;

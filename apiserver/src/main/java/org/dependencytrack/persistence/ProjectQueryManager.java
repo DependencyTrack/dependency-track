@@ -46,11 +46,13 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 import static java.util.Objects.requireNonNullElse;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
+import static org.dependencytrack.util.PersistenceUtil.applyIfChanged;
 import static org.dependencytrack.util.PersistenceUtil.assertPersistent;
 import static org.dependencytrack.util.PersistenceUtil.assertPersistentAll;
 
@@ -269,45 +271,50 @@ final class ProjectQueryManager extends QueryManager {
                 } else if (isChildOf(parent, transientProject.getUuid())) {
                     throw new IllegalArgumentException(
                             "The new parent project cannot be a child of the current project.");
-                } else {
+                } else if (project.getParent() == null
+                        || !project.getParent().getUuid().equals(parent.getUuid())) {
                     project.setParent(parent);
                 }
-                project.setParent(parent);
-            } else {
+            } else if (project.getParent() != null) {
                 project.setParent(null);
             }
 
-            project.setAuthors(transientProject.getAuthors());
-            project.setPublisher(transientProject.getPublisher());
-            project.setManufacturer(transientProject.getManufacturer());
-            project.setSupplier(transientProject.getSupplier());
-            project.setGroup(transientProject.getGroup());
-            project.setName(transientProject.getName());
-            project.setDescription(transientProject.getDescription());
-            project.setVersion(transientProject.getVersion());
-            project.setClassifier(transientProject.getClassifier());
-            project.setCpe(transientProject.getCpe());
-            project.setPurl(transientProject.getPurl());
-            project.setSwidTagId(transientProject.getSwidTagId());
-            project.setExternalReferences(transientProject.getExternalReferences());
+            applyIfChanged(project, transientProject, Project::getAuthors, project::setAuthors);
+            applyIfChanged(project, transientProject, Project::getPublisher, project::setPublisher);
+            applyIfChanged(project, transientProject, Project::getManufacturer, project::setManufacturer);
+            applyIfChanged(project, transientProject, Project::getSupplier, project::setSupplier);
+            applyIfChanged(project, transientProject, Project::getGroup, project::setGroup);
+            applyIfChanged(project, transientProject, Project::getName, project::setName);
+            applyIfChanged(project, transientProject, Project::getDescription, project::setDescription);
+            applyIfChanged(project, transientProject, Project::getVersion, project::setVersion);
+            applyIfChanged(project, transientProject, Project::getClassifier, project::setClassifier);
+            applyIfChanged(project, transientProject, Project::getCpe, project::setCpe);
+            applyIfChanged(project, transientProject, Project::getPurl, project::setPurl);
+            applyIfChanged(project, transientProject, Project::getSwidTagId, project::setSwidTagId);
+            applyIfChanged(project, transientProject, Project::getExternalReferences, project::setExternalReferences);
 
-            if (project.isActive() && !transientProject.isActive() && hasActiveChild(project)) {
-                throw new IllegalArgumentException("Project cannot be set to inactive if active children are present.");
-            }
-            project.setActive(transientProject.isActive());
-
-            // Remove isLatest flag from current latest project version, if this project will be the latest now
-            if (transientProject.isLatest() && !project.isLatest()) {
-                final Project oldLatestProject = getLatestProjectVersion(project.getName());
-                if (oldLatestProject != null) {
-                    oldLatestProject.setIsLatest(false);
-
-                    // Ensure the change is flushed to the database before the project
-                    // record is updated. Necessary to prevent unique constraint violation.
-                    pm.flush();
+            if (project.isActive() != transientProject.isActive()) {
+                if (project.isActive() && hasActiveChild(project)) {
+                    throw new IllegalArgumentException(
+                            "Project cannot be set to inactive if active children are present.");
                 }
+                project.setActive(transientProject.isActive());
             }
-            project.setIsLatest(transientProject.isLatest());
+
+            if (project.isLatest() != transientProject.isLatest()) {
+                // Remove isLatest flag from current latest project version, if this project will be the latest now
+                if (transientProject.isLatest()) {
+                    final Project oldLatestProject = getLatestProjectVersion(project.getName());
+                    if (oldLatestProject != null) {
+                        oldLatestProject.setIsLatest(false);
+
+                        // Ensure the change is flushed to the database before the project
+                        // record is updated. Necessary to prevent unique constraint violation.
+                        pm.flush();
+                    }
+                }
+                project.setIsLatest(transientProject.isLatest());
+            }
 
             // Prevent illegal states of collection projects (must not contain components or services).
             final ProjectCollectionLogic newCollectionLogic = transientProject.getCollectionLogic();
@@ -333,9 +340,13 @@ final class ProjectQueryManager extends QueryManager {
                 resolvedCollectionTag = resolvedCollectionTags.iterator().next();
             }
 
-            project.setCollectionLogic(newCollectionLogic);
-            project.setCollectionTag(resolvedCollectionTag);
-            if (newCollectionLogic != null) {
+            if (!Objects.equals(project.getCollectionLogic(), newCollectionLogic)) {
+                project.setCollectionLogic(newCollectionLogic);
+            }
+            if (!Objects.equals(project.getCollectionTag(), resolvedCollectionTag)) {
+                project.setCollectionTag(resolvedCollectionTag);
+            }
+            if (newCollectionLogic != null && project.getClassifier() != null) {
                 project.setClassifier(null);
             }
 

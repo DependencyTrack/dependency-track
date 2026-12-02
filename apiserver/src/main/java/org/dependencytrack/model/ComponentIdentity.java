@@ -82,7 +82,7 @@ public class ComponentIdentity {
         this.version = component.getVersion();
         this.uuid = component.getUuid();
         this.objectType = ObjectType.COMPONENT;
-        this.scope = component.getScope();
+        this.scope = Objects.requireNonNullElse(component.getScope(), Scope.REQUIRED);
     }
 
     public ComponentIdentity(final Component component, final boolean excludeUuid) {
@@ -105,7 +105,7 @@ public class ComponentIdentity {
         this.name = component.getName();
         this.version = component.getVersion();
         this.objectType = ObjectType.COMPONENT;
-        this.scope = Scope.getMappedScope(component.getScope());
+        this.scope = Objects.requireNonNullElse(Scope.getMappedScope(component.getScope()), Scope.REQUIRED);
     }
 
     public ComponentIdentity(final ServiceComponent service) {

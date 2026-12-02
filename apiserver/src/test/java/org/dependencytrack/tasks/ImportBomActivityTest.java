@@ -21,7 +21,6 @@ package org.dependencytrack.tasks;
 import alpine.model.IConfigProperty.PropertyType;
 import com.google.errorprone.annotations.CompileTimeConstant;
 import org.dependencytrack.PersistenceCapableTest;
-import org.dependencytrack.common.ConfigKeys;
 import org.dependencytrack.common.datasource.DataSourceRegistry;
 import org.dependencytrack.dex.api.failure.TerminalApplicationFailureException;
 import org.dependencytrack.dex.engine.api.DexEngine;
@@ -50,12 +49,13 @@ import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.ProjectDao;
 import org.dependencytrack.persistence.jdbi.command.CloneProjectCommand;
 import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
-import org.dependencytrack.support.config.source.memory.MemoryConfigSource;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.mapper.reflect.ConstructorMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -544,8 +544,9 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 .isEqualTo(metadataRowVersionsBefore);
     }
 
-    @Test
-    void shouldPreserveComponentAndAuditWhenReimportOmitsDefaultScope() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldPreserveComponentAndAuditWhenRequiredScopeChanges(final boolean initiallyRequired) throws Exception {
         final var project = new Project();
         project.setName("acme-app");
         qm.persist(project);
@@ -567,57 +568,59 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """;
 
-        MemoryConfigSource.setProperty(ConfigKeys.BOM_DEFAULT_COMPONENT_SCOPE, "REQUIRED");
-        try {
-            final byte[] explicitScopeBom =
-                    bom.formatted(", \"scope\": \"required\"").getBytes(StandardCharsets.UTF_8);
-            activity.execute(null, buildArg(project, storeBomFile(explicitScopeBom), UUID.randomUUID()));
-            assertBomProcessedNotification();
+        final String explicitScope = ", \"scope\": \"required\"";
+        final byte[] initialBom = bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
 
-            final List<Component> components = qm.getAllComponents(project);
-            assertThat(components).hasSize(1);
-            final Component component = components.getFirst();
-            assertThat(component.getScope()).isEqualTo(Scope.REQUIRED);
-            final UUID componentUuid = component.getUuid();
-            final long componentId = component.getId();
+        final List<Component> components = qm.getAllComponents(project);
+        assertThat(components).hasSize(1);
+        final Component component = components.getFirst();
+        assertThat(component.getScope()).isEqualTo(initiallyRequired ? Scope.REQUIRED : null);
+        final UUID componentUuid = component.getUuid();
+        final long componentId = component.getId();
 
-            final var vuln = new Vulnerability();
-            vuln.setVulnId("INT-001");
-            vuln.setSource(Vulnerability.Source.INTERNAL);
-            vuln.setSeverity(Severity.HIGH);
-            qm.persist(vuln);
-            qm.addVulnerability(vuln, component, "internal");
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("INT-001");
+        vuln.setSource(Vulnerability.Source.INTERNAL);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "internal");
 
-            final long analysisId = inJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
-                    .makeAnalysis(new MakeAnalysisCommand(componentId, vuln.getId())
-                            .withState(AnalysisState.NOT_AFFECTED)
-                            .withSuppress(true)
-                            .withCommenter("Jane Doe")
-                            .withComment("Historical audit comment")));
+        final long analysisId = inJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(componentId, vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withSuppress(true)
+                        .withCommenter("Jane Doe")
+                        .withComment("Historical audit comment")));
 
-            final List<String> auditBefore = getAuditRows(analysisId);
-            assertThat(auditBefore).hasSizeGreaterThan(1);
-            assertThat(auditBefore).anyMatch(row -> row.contains("Historical audit comment"));
+        final List<String> auditBefore = getAuditRows(analysisId);
+        assertThat(auditBefore).hasSizeGreaterThan(1);
+        assertThat(auditBefore).anyMatch(row -> row.contains("Historical audit comment"));
 
-            truncateNotificationOutbox();
-            final byte[] omittedScopeBom = bom.formatted("").getBytes(StandardCharsets.UTF_8);
-            activity.execute(null, buildArg(project, storeBomFile(omittedScopeBom), UUID.randomUUID()));
-            assertBomProcessedNotification();
+        truncateNotificationOutbox();
+        final byte[] reimportBom = bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
 
-            final List<UUID> componentUuids = withJdbiHandle(handle -> handle.createQuery("""
-                            SELECT "UUID" FROM "COMPONENT"
-                             WHERE "PROJECT_ID" = :projectId
-                               AND "SCOPE" = 'REQUIRED'
-                            """)
-                    .bind("projectId", project.getId())
-                    .mapTo(UUID.class)
-                    .list());
-            assertThat(componentUuids).containsExactly(componentUuid);
-            assertThat(getRowVersions("COMPONENT", project.getId())).hasSize(1);
-            assertThat(getAuditRows(analysisId)).containsExactlyElementsOf(auditBefore);
-        } finally {
-            MemoryConfigSource.removeProperty(ConfigKeys.BOM_DEFAULT_COMPONENT_SCOPE);
-        }
+        final List<UUID> componentUuids = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT "UUID" FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(UUID.class)
+                .list());
+        assertThat(componentUuids).containsExactly(componentUuid);
+        final String persistedScope = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT COALESCE("SCOPE", 'NULL') FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(String.class)
+                .one());
+        assertThat(persistedScope).isEqualTo(initiallyRequired ? "NULL" : "REQUIRED");
+        assertThat(getRowVersions("COMPONENT", project.getId())).hasSize(1);
+        assertThat(getAuditRows(analysisId)).containsExactlyElementsOf(auditBefore);
     }
 
     private static List<String> getAuditRows(final long analysisId) {

@@ -145,11 +145,11 @@ class ModelConverterTest extends PersistenceCapableTest {
             component.setName("acme-lib");
             final var licenseRows = List.of(
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null, 1, 101L, null, null, "https://example.com/apache-2.0", 1, null),
+                            1, 101L, null, null, "https://example.com/apache-2.0", 1, null),
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null, 1, 102L, null, null, "https://example.com/custom", 2, null),
+                            1, 102L, null, null, "https://example.com/custom", 2, null),
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null, 1, null, "Unknown license", null, "https://example.com/unknown", 3, null));
+                            1, null, "Unknown license", null, "https://example.com/unknown", 3, null));
             final var licensesById = Map.of(
                     101L,
                     new ComponentDao.LicenseRow(
@@ -183,8 +183,8 @@ class ModelConverterTest extends PersistenceCapableTest {
             final var component = new Component();
             component.setUuid(UUID.randomUUID());
             component.setName("acme-lib");
-            final var licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
-                    null, 1, null, null, "Apache-2.0 OR MIT", null, 1, null));
+            final var licenseRows = List.of(
+                    new ComponentLicenseDao.ComponentLicenseRow(1, null, null, "Apache-2.0 OR MIT", null, 1, null));
 
             final var cdxComponent = ModelConverter.convert(component, licenseRows, Version.VERSION_16);
 

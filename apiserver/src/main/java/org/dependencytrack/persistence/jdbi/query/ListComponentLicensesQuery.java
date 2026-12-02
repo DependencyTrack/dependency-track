@@ -24,6 +24,6 @@ import org.jspecify.annotations.Nullable;
 /// @since 5.1.1
 public record ListComponentLicensesQuery(
         long componentId, int limit, @Nullable String pageToken) {
-    public record PageToken(long lastOrdinality, long lastId, Page.TotalCount totalCount)
+    public record PageToken(long componentId, long lastOrdinality, Page.TotalCount totalCount)
             implements org.dependencytrack.common.pagination.PageToken {}
 }

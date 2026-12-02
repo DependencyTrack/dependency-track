@@ -30,6 +30,8 @@ import org.jdbi.v3.sqlobject.SqlObject;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import jakarta.ws.rs.BadRequestException;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -46,7 +48,6 @@ import static org.dependencytrack.support.jdbi.binding.Bindings.columnValues;
 public interface ComponentLicenseDao extends SqlObject {
 
     record ComponentLicenseRow(
-            @Nullable Long id,
             long componentId,
             @Nullable Long licenseId,
             @Nullable String license,
@@ -65,7 +66,6 @@ public interface ComponentLicenseDao extends SqlObject {
             }
 
             return new ComponentLicenseRow(
-                    null,
                     component.getId(),
                     resolvedLicense != null ? resolvedLicense.getId() : null,
                     component.getLicense(),
@@ -74,26 +74,6 @@ public interface ComponentLicenseDao extends SqlObject {
                     1L,
                     "DECLARED");
         }
-    }
-
-    default void replaceAll(Component component) {
-        final ComponentLicenseRow row = ComponentLicenseRow.of(component);
-        final List<ComponentLicenseRow> rows = row != null ? List.of(row) : List.of();
-        final List<ComponentLicenseRow> existingRows =
-                getLicenseRows(List.of(component.getId())).getOrDefault(component.getId(), List.of());
-        if (rows.equals(existingRows)) {
-            return;
-        }
-
-        getHandle()
-                .createUpdate(/* language=SQL */ """
-                    DELETE
-                      FROM "COMPONENTLICENSES"
-                     WHERE "COMPONENT_ID" = :componentId
-                    """)
-                .bind("componentId", component.getId())
-                .execute();
-        createAll(rows);
     }
 
     default void createAll(List<ComponentLicenseRow> rows) {
@@ -160,7 +140,6 @@ public interface ComponentLicenseDao extends SqlObject {
 
                     result.computeIfAbsent(componentId, ignored -> new ArrayList<>())
                             .add(new ComponentLicenseRow(
-                                    rs.getLong("ID"),
                                     componentId,
                                     licenseId,
                                     rs.getString("LICENSE"),
@@ -220,6 +199,10 @@ public interface ComponentLicenseDao extends SqlObject {
         final var decodedPageToken =
                 pageTokenEncoder.decode(query.pageToken(), ListComponentLicensesQuery.PageToken.class);
 
+        if (decodedPageToken != null && decodedPageToken.componentId() != query.componentId()) {
+            throw new BadRequestException("Page token does not belong to this component");
+        }
+
         final TotalCount totalCount;
         if (decodedPageToken != null) {
             totalCount = decodedPageToken.totalCount();
@@ -239,8 +222,7 @@ public interface ComponentLicenseDao extends SqlObject {
 
         final List<ComponentLicenseRow> rows = getHandle()
                 .createQuery("""
-            SELECT "ID",
-                "COMPONENT_ID",
+            SELECT "COMPONENT_ID",
                 "LICENSE_ID",
                 "LICENSE",
                 "LICENSE_EXPRESSION",
@@ -252,21 +234,15 @@ public interface ComponentLicenseDao extends SqlObject {
             AND (
                 :hasCursor = FALSE
                 OR "ORDINALITY" > :lastOrdinality
-                OR (
-                    "ORDINALITY" = :lastOrdinality
-                    AND "ID" > :lastId
-                )
             )
-            ORDER BY "ORDINALITY", "ID"
+            ORDER BY "ORDINALITY"
             LIMIT :limit
             """)
                 .bind("componentId", query.componentId())
                 .bind("hasCursor", decodedPageToken != null)
                 .bind("lastOrdinality", decodedPageToken != null ? decodedPageToken.lastOrdinality() : 0L)
-                .bind("lastId", decodedPageToken != null ? decodedPageToken.lastId() : 0L)
                 .bind("limit", query.limit() + 1)
                 .map((rs, ctx) -> new ComponentLicenseRow(
-                        (Long) rs.getLong("ID"),
                         rs.getLong("COMPONENT_ID"),
                         (Long) rs.getObject("LICENSE_ID"),
                         rs.getString("LICENSE"),
@@ -282,7 +258,8 @@ public interface ComponentLicenseDao extends SqlObject {
         final ListComponentLicensesQuery.PageToken nextPageToken;
         if (hasNextPage) {
             final ComponentLicenseRow lastRow = resultRows.getLast();
-            nextPageToken = new ListComponentLicensesQuery.PageToken(lastRow.ordinality(), lastRow.id(), totalCount);
+            nextPageToken =
+                    new ListComponentLicensesQuery.PageToken(query.componentId(), lastRow.ordinality(), totalCount);
         } else {
             nextPageToken = null;
         }

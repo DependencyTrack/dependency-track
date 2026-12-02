@@ -34,5 +34,10 @@ properties:
     enum:
       - DECLARED
       - CONCLUDED
+anyOf:
+  - required:
+      - license
+  - required:
+      - license_expression
 required:
   - acknowledgement

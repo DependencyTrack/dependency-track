@@ -60,6 +60,10 @@ properties:
     maxLength: 255
   licenses:
     type: array
+    description: |-
+      Licenses are replaced in their entirety. Licenses are also ordered, with the first one encountered
+      filling the legacy license fields in the component's entry. Licenses are de-duplicated if they resolve
+      to the same License table entry, the first encountered being the one to survive.
     items:
       $ref: "./update-component-license-request.yaml"
   notes:

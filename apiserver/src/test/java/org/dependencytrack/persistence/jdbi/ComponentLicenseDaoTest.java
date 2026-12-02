@@ -66,11 +66,11 @@ public class ComponentLicenseDaoTest extends PersistenceCapableTest {
                 List.of(component.getId()),
                 List.of(
                         new ComponentLicenseDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License A", null, null, 1, "DECLARED"),
+                                component.getId(), null, "License A", null, null, 1, "DECLARED"),
                         new ComponentLicenseDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License B", null, null, 2, "DECLARED"),
+                                component.getId(), null, "License B", null, null, 2, "DECLARED"),
                         new ComponentLicenseDao.ComponentLicenseRow(
-                                null, component.getId(), null, "License C", null, null, 3, "DECLARED")));
+                                component.getId(), null, "License C", null, null, 3, "DECLARED")));
 
         final var firstPage = componentLicenseDao.getPaginatedComponentLicenseRows(
                 new ListComponentLicensesQuery(component.getId(), 2, null));

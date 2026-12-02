@@ -408,7 +408,6 @@ public class ComponentsResource extends AbstractApiResource implements Component
             licenseRows = List.of();
         } else {
             licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
-                    null,
                     component.getId(),
                     component.getResolvedLicense() != null
                             ? component.getResolvedLicense().getId()
@@ -529,7 +528,6 @@ public class ComponentsResource extends AbstractApiResource implements Component
             rowsByKey.putIfAbsent(
                     key,
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null,
                             componentId,
                             licenseId,
                             licenseId == null ? license : null,
@@ -544,7 +542,6 @@ public class ComponentsResource extends AbstractApiResource implements Component
         int ordinality = 1;
         for (final ComponentLicenseDao.ComponentLicenseRow row : rowsByKey.values()) {
             licenseRows.add(new ComponentLicenseDao.ComponentLicenseRow(
-                    row.id(),
                     row.componentId(),
                     row.licenseId(),
                     row.license(),

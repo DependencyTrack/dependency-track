@@ -596,7 +596,6 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             rowsByKey.put(
                     key,
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null,
                             component.getId(),
                             licenseId,
                             licenseId == null ? name : null,
@@ -611,7 +610,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             rowsByKey.put(
                     "expression",
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            null, component.getId(), null, null, expression, null, rowsByKey.size() + 1, "DECLARED"));
+                            component.getId(), null, null, expression, null, rowsByKey.size() + 1, "DECLARED"));
         }
 
         return List.copyOf(rowsByKey.values());

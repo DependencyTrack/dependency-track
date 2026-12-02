@@ -183,8 +183,8 @@ class ModelConverterTest extends PersistenceCapableTest {
             final var component = new Component();
             component.setUuid(UUID.randomUUID());
             component.setName("acme-lib");
-            final var licenseRows = List.of(
-                    new ComponentLicenseDao.ComponentLicenseRow(null, 1, null, null, "Apache-2.0 OR MIT", null, 1, null));
+            final var licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                    null, 1, null, null, "Apache-2.0 OR MIT", null, 1, null));
 
             final var cdxComponent = ModelConverter.convert(component, licenseRows, Version.VERSION_16);
 

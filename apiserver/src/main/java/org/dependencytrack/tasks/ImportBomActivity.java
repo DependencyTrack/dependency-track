@@ -339,11 +339,14 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 dao.upsertProjectMetadata(projectId, bom.projectMetadata());
             }
 
-            final Map<String, Long> licenseIds = handle.attach(ComponentLicenseDao.class).getLicenseIdsByIdOrName(bom.components().stream()
+            final Set<String> licenseIdsOrNames = bom.components().stream()
                     .flatMap(component -> component.getLicenseCandidates().stream())
                     .flatMap(license -> Stream.of(license.getId(), license.getName()))
                     .filter(StringUtils::isNotBlank)
-                    .collect(Collectors.toSet()));
+                    .collect(Collectors.toSet());
+
+            final Map<String, Long> licenseIds =
+                    handle.attach(ComponentLicenseDao.class).getLicenseIdsByIdOrName(handle, licenseIdsOrNames);
 
             LOGGER.info("Processing {} components", bom.components().size());
             reconcileComponents(dao, projectId, bom, licenseIds);
@@ -414,10 +417,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
 
         for (final Component component : components) {
             component.setInternal(internalComponentIdentifier.isInternal(component));
-
-            final List<ComponentLicenseDao.ComponentLicenseRow> rows = buildComponentLicenseRows(component, licenseIds);
-            handle.attach(ComponentLicenseDao.class).replaceAll(componentIds, rows); // HERE
-            applyPrimaryLicense(component, rows);
+            applyPrimaryLicense(component, licenseIds);
 
             final BomImportDao.ExistingComponentRow existingComponent =
                     existingComponentByIdentity.get(new ComponentIdentity(component));
@@ -596,6 +596,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             rowsByKey.put(
                     key,
                     new ComponentLicenseDao.ComponentLicenseRow(
+                            null,
                             component.getId(),
                             licenseId,
                             licenseId == null ? name : null,
@@ -610,7 +611,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             rowsByKey.put(
                     "expression",
                     new ComponentLicenseDao.ComponentLicenseRow(
-                            component.getId(), null, null, expression, null, rowsByKey.size() + 1, "DECLARED"));
+                            null, component.getId(), null, null, expression, null, rowsByKey.size() + 1, "DECLARED"));
         }
 
         return List.copyOf(rowsByKey.values());
@@ -696,8 +697,9 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         return jsonDependencies.isEmpty() ? null : jsonDependencies.toString();
     }
 
-    private static void applyPrimaryLicense(Component component, List<ComponentLicenseDao.ComponentLicenseRow> rows) {
+    private static void applyPrimaryLicense(Component component, Map<String, Long> licenseIds) {
         // The component's own columns hold one license: the first resolved row, else the first named one.
+        final List<ComponentLicenseDao.ComponentLicenseRow> rows = buildComponentLicenseRows(component, licenseIds);
         rows.stream()
                 .filter(row -> row.licenseId() != null)
                 .findFirst()

@@ -146,17 +146,18 @@ public class ComponentsResource extends AbstractApiResource implements Component
         return inJdbiTransaction(getAlpineRequest(), handle -> {
             requireComponentAccess(handle, uuid);
             ComponentDao componentDao = handle.attach(ComponentDao.class);
-            ComponentLicenseDao componentLicenseDao = handle.attach(ComponentDao.class);
+            ComponentLicenseDao componentLicenseDao = handle.attach(ComponentLicenseDao.class);
 
             final long componentId = componentDao.getComponentId(uuid);
             final List<String> licenseIdentifiers = request.getLicenses().stream()
                     .map(licenseRequest -> StringUtils.trimToNull(licenseRequest.getLicense()))
                     .filter(identifier -> identifier != null)
                     .collect(Collectors.toList());
-            final Map<String, Long> licenseIdsByIdentifier = componentLicenseDao.getLicenseIdsByIdOrName(licenseIdentifiers);
+            final Map<String, Long> licenseIdsByIdentifier =
+                    componentLicenseDao.getLicenseIdsByIdOrName(handle, licenseIdentifiers);
             final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows =
                     buildComponentLicenseRows(componentId, request.getLicenses(), licenseIdsByIdentifier);
-            
+
             final ComponentLicenseDao.ComponentLicenseRow legacyLicense =
                     licenseRows.isEmpty() ? null : licenseRows.getFirst();
             componentDao.updateComponent(toComponentUpdate(uuid, request, legacyLicense));
@@ -399,14 +400,15 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
         qm.createComponent(component, true);
 
-        final List<ComponentDao.ComponentLicenseRow> licenseRows;
+        final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows;
         if (component.getResolvedLicense() == null
                 && component.getLicense() == null
                 && component.getLicenseExpression() == null
                 && component.getLicenseUrl() == null) {
             licenseRows = List.of();
         } else {
-            licenseRows = List.of(new ComponentDao.ComponentLicenseRow(
+            licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                    null,
                     component.getId(),
                     component.getResolvedLicense() != null
                             ? component.getResolvedLicense().getId()
@@ -420,7 +422,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
         useJdbiHandle(
                 qm,
-                handle -> handle.attach(ComponentDao.class)
+                handle -> handle.attach(ComponentLicenseDao.class)
                         .replaceComponentLicenses(List.of(component.getId()), licenseRows));
 
         return component;

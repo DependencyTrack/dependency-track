@@ -501,14 +501,15 @@ public class ComponentResource extends AbstractApiResource {
 
                 qm.createComponent(component, true);
 
-                final List<ComponentDao.ComponentLicenseRow> licenseRows;
+                final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows;
                 if (component.getResolvedLicense() == null
                         && component.getLicense() == null
                         && component.getLicenseExpression() == null
                         && component.getLicenseUrl() == null) {
                     licenseRows = List.of();
                 } else {
-                    licenseRows = List.of(new ComponentDao.ComponentLicenseRow(
+                    licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                            null,
                             component.getId(),
                             component.getResolvedLicense() != null
                                     ? component.getResolvedLicense().getId()
@@ -522,7 +523,7 @@ public class ComponentResource extends AbstractApiResource {
 
                 useJdbiHandle(
                         qm,
-                        handle -> handle.attach(ComponentDao.class)
+                        handle -> handle.attach(ComponentLicenseDao.class)
                                 .replaceComponentLicenses(List.of(component.getId()), licenseRows));
 
                 return Response.status(Response.Status.CREATED)
@@ -652,14 +653,15 @@ public class ComponentResource extends AbstractApiResource {
 
                     qm.updateComponent(component, true);
 
-                    final List<ComponentDao.ComponentLicenseRow> licenseRows;
+                    final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows;
                     if (component.getResolvedLicense() == null
                             && component.getLicense() == null
                             && component.getLicenseExpression() == null
                             && component.getLicenseUrl() == null) {
                         licenseRows = List.of();
                     } else {
-                        licenseRows = List.of(new ComponentDao.ComponentLicenseRow(
+                        licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                                null,
                                 component.getId(),
                                 component.getResolvedLicense() != null
                                         ? component.getResolvedLicense().getId()
@@ -673,7 +675,7 @@ public class ComponentResource extends AbstractApiResource {
 
                     useJdbiHandle(
                             qm,
-                            handle -> handle.attach(ComponentDao.class)
+                            handle -> handle.attach(ComponentLicenseDao.class)
                                     .replaceComponentLicenses(List.of(component.getId()), licenseRows));
 
                     return Response.ok(component).build();

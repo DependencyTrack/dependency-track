@@ -18,9 +18,14 @@
  */
 package org.dependencytrack.persistence.jdbi;
 
+import org.dependencytrack.common.pagination.Page;
+import org.dependencytrack.common.pagination.Page.TotalCount;
+import org.dependencytrack.common.pagination.PageTokenEncoder;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.License;
 import org.dependencytrack.persistence.jdbi.query.ListComponentLicensesQuery;
+import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.statement.PreparedBatch;
 import org.jdbi.v3.sqlobject.SqlObject;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -30,13 +35,10 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import org.dependencytrack.common.pagination.Page;
 import java.util.UUID;
-import org.dependencytrack.common.pagination.PageTokenEncoder;
-import org.dependencytrack.common.pagination.Page.TotalCount;
-
 import java.util.stream.Collectors;
 
+import static org.dependencytrack.persistence.jdbi.JdbiAttributes.ATTRIBUTE_QUERY_NAME;
 import static org.dependencytrack.support.jdbi.binding.Bindings.columnValues;
 
 /// @since 5.3.0
@@ -44,6 +46,7 @@ import static org.dependencytrack.support.jdbi.binding.Bindings.columnValues;
 public interface ComponentLicenseDao extends SqlObject {
 
     record ComponentLicenseRow(
+            @Nullable Long id,
             long componentId,
             @Nullable Long licenseId,
             @Nullable String license,
@@ -62,12 +65,13 @@ public interface ComponentLicenseDao extends SqlObject {
             }
 
             return new ComponentLicenseRow(
+                    null,
                     component.getId(),
                     resolvedLicense != null ? resolvedLicense.getId() : null,
                     component.getLicense(),
                     component.getLicenseExpression(),
                     component.getLicenseUrl(),
-                    1,
+                    1L,
                     "DECLARED");
         }
     }
@@ -156,6 +160,7 @@ public interface ComponentLicenseDao extends SqlObject {
 
                     result.computeIfAbsent(componentId, ignored -> new ArrayList<>())
                             .add(new ComponentLicenseRow(
+                                    rs.getLong("ID"),
                                     componentId,
                                     licenseId,
                                     rs.getString("LICENSE"),
@@ -261,7 +266,7 @@ public interface ComponentLicenseDao extends SqlObject {
                 .bind("lastId", decodedPageToken != null ? decodedPageToken.lastId() : 0L)
                 .bind("limit", query.limit() + 1)
                 .map((rs, ctx) -> new ComponentLicenseRow(
-                        rs.getLong("ID"),
+                        (Long) rs.getLong("ID"),
                         rs.getLong("COMPONENT_ID"),
                         (Long) rs.getObject("LICENSE_ID"),
                         rs.getString("LICENSE"),
@@ -342,13 +347,13 @@ public interface ComponentLicenseDao extends SqlObject {
     }
 
     public record LicenseRow(
-        long id,
-        UUID uuid,
-        String licenseId,
-        String name,
-        boolean customLicense,
-        boolean fsfLibre,
-        boolean osiApproved) {}
+            long id,
+            UUID uuid,
+            String licenseId,
+            String name,
+            boolean customLicense,
+            boolean fsfLibre,
+            boolean osiApproved) {}
 
     default Map<Long, LicenseRow> getLicenseRowsByIds(Collection<Long> licenseIds) {
         if (licenseIds.isEmpty()) {
@@ -383,7 +388,7 @@ public interface ComponentLicenseDao extends SqlObject {
                 });
     }
 
-    default Map<String, Long> getLicenseIdsByIdOrName(Collection<String> idsOrNames) {
+    default Map<String, Long> getLicenseIdsByIdOrName(Handle handle, Collection<String> idsOrNames) {
         if (idsOrNames.isEmpty()) {
             return Map.of();
         }
@@ -407,5 +412,4 @@ public interface ComponentLicenseDao extends SqlObject {
                 .map((rs, _) -> Map.entry(rs.getString("id_or_name"), rs.getLong("ID")))
                 .collectToMap(Map.Entry::getKey, Map.Entry::getValue);
     }
-
 }

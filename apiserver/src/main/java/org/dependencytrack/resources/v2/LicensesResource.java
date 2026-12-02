@@ -25,6 +25,7 @@ import org.dependencytrack.api.v2.model.ListLicensesResponseItem;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.common.pagination.Page;
 import org.dependencytrack.model.License;
+import org.dependencytrack.persistence.jdbi.ComponentDao;
 import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.query.ListComponentLicensesQuery;
 import org.dependencytrack.resources.AbstractApiResource;
@@ -53,7 +54,7 @@ public class LicensesResource extends AbstractApiResource implements LicensesApi
 
         return withJdbiHandle(getAlpineRequest(), handle -> {
             ComponentLicenseDao componentLicenseDao = handle.attach(ComponentLicenseDao.class);
-            final Long componentId = componentLicenseDao.getComponentId(uuid);
+            final Long componentId = handle.attach(ComponentDao.class).getComponentId(uuid);
             requireComponentAccess(handle, uuid);
 
             final Page<ComponentLicenseDao.ComponentLicenseRow> licensesPage =

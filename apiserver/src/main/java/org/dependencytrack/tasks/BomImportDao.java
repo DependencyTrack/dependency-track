@@ -898,6 +898,7 @@ final class BomImportDao {
                         new ComponentLicenseKey(rs.getLong("COMPONENT_ID"), rs.getLong("ORDINALITY")),
                         rs.getLong("COMPONENT_ID"),
                         new ComponentLicenseDao.ComponentLicenseRow(
+                                rs.getLong("ID"),
                                 rs.getLong("COMPONENT_ID"),
                                 rs.getObject("LICENSE_ID", Long.class),
                                 rs.getString("LICENSE"),

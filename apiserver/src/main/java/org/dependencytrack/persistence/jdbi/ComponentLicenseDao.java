@@ -273,6 +273,19 @@ public interface ComponentLicenseDao extends SqlObject {
             return;
         }
 
+        final Map<Long, List<ComponentLicenseRow>> existingRows = getLicenseRows(componentIds);
+        final Map<Long, List<ComponentLicenseRow>> updatedRows =
+                updates.stream().collect(Collectors.groupingBy(ComponentLicenseRow::componentId));
+
+        final boolean unchanged = componentIds.stream()
+                .allMatch(componentId -> existingRows
+                        .getOrDefault(componentId, List.of())
+                        .equals(updatedRows.getOrDefault(componentId, List.of())));
+
+        if (unchanged) {
+            return;
+        }
+
         final PreparedBatch deleteBatch = getHandle().prepareBatch("""
             DELETE FROM "COMPONENTLICENSES"
             WHERE "COMPONENT_ID" = :componentId

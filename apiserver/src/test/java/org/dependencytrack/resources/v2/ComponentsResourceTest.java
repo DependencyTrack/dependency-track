@@ -1264,7 +1264,7 @@ public class ComponentsResourceTest extends ResourceTest {
         assertThat(persistedComponent.getName()).isEqualTo("new");
         assertThat(persistedComponent.getVersion()).isEqualTo("1.1");
         final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows =
-                withJdbiHandle(handle -> handle.attach(ComponentDao.class)
+                withJdbiHandle(handle -> handle.attach(ComponentLicenseDao.class)
                         .getLicenseRows(List.of(persistedId))
                         .get(persistedId));
 

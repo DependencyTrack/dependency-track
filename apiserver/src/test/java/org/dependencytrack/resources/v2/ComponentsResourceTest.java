@@ -1254,7 +1254,7 @@ public class ComponentsResourceTest extends ResourceTest {
                           ]
                         }
                         """.formatted(project.getUuid())));
-        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getStatus()).isEqualTo(204);
         assertThat(getPlainTextBody(response)).isEmpty();
 
         qm.getPersistenceManager().evictAll();

@@ -164,7 +164,7 @@ public class ComponentsResource extends AbstractApiResource implements Component
             componentLicenseDao.replaceComponentLicenses(List.of(componentId), licenseRows);
 
             LOGGER.info(SecurityMarkers.SECURITY_AUDIT, "Component updated: {}", request.getName());
-            return Response.ok().build();
+            return Response.noContent().build();
         });
     }
 

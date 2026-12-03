@@ -84,6 +84,7 @@ public final class ProxyUtil {
         }
 
         final Optional<Integer> port = config.getOptionalValue(AlpineConfigKeys.HTTP_PROXY_PORT, Integer.class);
+        final String scheme = config.getOptionalValue(AlpineConfigKeys.HTTP_PROXY_SCHEME, String.class).orElse("http");
         final String username = config.getOptionalValue(AlpineConfigKeys.HTTP_PROXY_USERNAME, String.class).orElse(null);
         final String password = config.getOptionalValue(AlpineConfigKeys.HTTP_PROXY_PASSWORD, String.class).orElse(null);
         final String noProxy = config.getOptionalValue(AlpineConfigKeys.NO_PROXY, String.class).orElse(null);
@@ -91,6 +92,7 @@ public final class ProxyUtil {
         final var proxyCfg = new ProxyConfig();
         proxyCfg.setHost(host);
         port.ifPresent(proxyCfg::setPort);
+        proxyCfg.setScheme(scheme);
 
         if (username != null) {
             final Map.Entry<String, String> domainUsername = parseProxyUsername(username);
@@ -171,6 +173,7 @@ public final class ProxyUtil {
         final var proxyCfg = new ProxyConfig();
         proxyCfg.setHost(proxyUrl.getHost());
         proxyCfg.setPort(proxyUrl.getPort());
+        proxyCfg.setScheme(proxyUrl.getProtocol());
 
         if (proxyUrl.getUserInfo() != null) {
             final String[] credentials = proxyUrl.getUserInfo().split(":");

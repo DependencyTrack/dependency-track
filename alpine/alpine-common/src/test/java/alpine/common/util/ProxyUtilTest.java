@@ -28,6 +28,8 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 public class ProxyUtilTest {
 
     @Test
@@ -39,6 +41,7 @@ public class ProxyUtilTest {
                 .withDefaultValues(Map.of(
                         AlpineConfigKeys.HTTP_PROXY_HOST, "proxy.http.example.com",
                         AlpineConfigKeys.HTTP_PROXY_PORT, "6666",
+                        AlpineConfigKeys.HTTP_PROXY_SCHEME, "https",
                         AlpineConfigKeys.HTTP_PROXY_USERNAME, "domain\\username",
                         AlpineConfigKeys.HTTP_PROXY_PASSWORD, "pa$%word",
                         AlpineConfigKeys.NO_PROXY, "acme.com,foo.bar:1234"))
@@ -48,10 +51,21 @@ public class ProxyUtilTest {
         Assertions.assertNotNull(proxyCfg);
         Assertions.assertEquals("proxy.http.example.com", proxyCfg.getHost());
         Assertions.assertEquals(6666, proxyCfg.getPort());
+        assertThat(proxyCfg.getScheme()).isEqualTo("https");
         Assertions.assertEquals("domain", proxyCfg.getDomain());
         Assertions.assertEquals("username", proxyCfg.getUsername());
         Assertions.assertEquals("pa$%word", proxyCfg.getPassword());
         Assertions.assertEquals(Set.of("acme.com", "foo.bar:1234"), proxyCfg.getNoProxy());
+    }
+
+    @Test
+    public void fromConfigDefaultsToHttpProxySchemeTest() {
+        final Config config = new SmallRyeConfigBuilder()
+                .withDefaultValues(Map.of(
+                        AlpineConfigKeys.HTTP_PROXY_HOST, "proxy.example.com"))
+                .build();
+
+        assertThat(ProxyUtil.fromConfig(config).getScheme()).isEqualTo("http");
     }
 
     @Test
@@ -67,6 +81,7 @@ public class ProxyUtilTest {
         Assertions.assertNotNull(proxyCfg);
         Assertions.assertEquals("proxy.https.example.com", proxyCfg.getHost());
         Assertions.assertEquals(6443, proxyCfg.getPort());
+        assertThat(proxyCfg.getScheme()).isEqualTo("http");
         Assertions.assertNull(proxyCfg.getDomain());
         Assertions.assertNull(proxyCfg.getUsername());
         Assertions.assertNull(proxyCfg.getPassword());
@@ -85,6 +100,15 @@ public class ProxyUtilTest {
         Assertions.assertEquals("username", proxyCfg.getUsername());
         Assertions.assertEquals("pa$%word", proxyCfg.getPassword());
         Assertions.assertNull(proxyCfg.getNoProxy());
+    }
+
+    @Test
+    public void fromEnvironmentWithHttpsProxySchemeTest() {
+        final var proxyCfg = ProxyUtil.fromEnvironment(Map.of(
+                "https_proxy", "https://proxy.https.example.com:6443"
+        ));
+
+        assertThat(proxyCfg.getScheme()).isEqualTo("https");
     }
 
     private static Config emptyConfig() {

@@ -44,6 +44,11 @@ class OwaspRatingFromVexE2ET extends AbstractE2ET {
                 "CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:U/C:H/I:H/A:H",
                 null,
                 List.of(new AffectedComponent("PURL", "pkg:maven/commons-io/commons-io@2.11.0", "EXACT"))));
+        apiV1Client.createVulnerability(new CreateVulnerabilityRequest(
+                "INT-002",
+                "CVSS:3.0/AV:N/AC:H/PR:L/UI:R/S:U/C:H/I:H/A:H",
+                null,
+                List.of(new AffectedComponent("PURL", "pkg:maven/commons-io/commons-io@2.11.0", "EXACT"))));
 
         final byte[] bomBytes = getClass()
                 .getResourceAsStream("/dtrack-apiserver-4.5.0.bom.json")
@@ -54,10 +59,15 @@ class OwaspRatingFromVexE2ET extends AbstractE2ET {
 
         final Project project = apiV1Client.lookupProject("foo", "bar");
 
-        assertThat(apiV1Client.getFindings(project.uuid(), true)).anySatisfy(finding -> {
-            assertThat(finding.vulnerability().vulnId()).isEqualTo("INT-001");
-            assertThat(finding.vulnerability().owaspRRVector()).isNull();
-        });
+        assertThat(apiV1Client.getFindings(project.uuid(), true))
+                .anySatisfy(finding -> {
+                    assertThat(finding.vulnerability().vulnId()).isEqualTo("INT-001");
+                    assertThat(finding.vulnerability().owaspRRVector()).isNull();
+                })
+                .anySatisfy(finding -> {
+                    assertThat(finding.vulnerability().vulnId()).isEqualTo("INT-002");
+                    assertThat(finding.vulnerability().owaspRRVector()).isNull();
+                });
 
         final EventTokenResponse vexUploadResponse = apiV1Client.uploadVex(new VexSubmitRequest(
                 project.uuid().toString(),
@@ -85,6 +95,24 @@ class OwaspRatingFromVexE2ET extends AbstractE2ET {
                                       "ratings": [
                                         {
                                           "method": "OWASP",
+                                          "vector": "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5",
+                                          "score": 7.5
+                                        }
+                                      ],
+                                      "affects": [
+                                        {
+                                          "ref": "project"
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": "INT-002",
+                                      "source": {
+                                        "name": "INTERNAL"
+                                      },
+                                      "ratings": [
+                                        {
+                                          "method": "OWASP",
                                           "vector": "OWASP/SL:1/M:1/O:0/S:2/ED:1/EE:1/A:1/ID:1/LC:2/LI:1/LAV:1/LAC:1/FD:1/RD:1/NC:2/PV:3",
                                           "score": 7.5
                                         }
@@ -100,21 +128,34 @@ class OwaspRatingFromVexE2ET extends AbstractE2ET {
                                 """.getBytes(StandardCharsets.UTF_8))));
         awaitProcessed("VEX processing", vexUploadResponse.token());
 
-        await("OWASP rating applied to finding")
+        await("OWASP ratings applied to findings")
                 .atMost(Duration.ofSeconds(15))
                 .untilAsserted(() -> assertThat(apiV1Client.getFindings(project.uuid(), true))
                         .anySatisfy(finding -> {
                             assertThat(finding.vulnerability().vulnId()).isEqualTo("INT-001");
                             assertThat(finding.vulnerability().owaspRRVector())
                                     .isEqualTo(
-                                            "OWASP/SL:1/M:1/O:0/S:2/ED:1/EE:1/A:1/ID:1/LC:2/LI:1/LAV:1/LAC:1/FD:1/RD:1/NC:2/PV:3");
-                            assertThat(finding.vulnerability().owaspBusinessImpactScore())
-                                    .isEqualTo(7.5);
+                                            "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5");
                             assertThat(finding.vulnerability().owaspLikelihoodScore())
-                                    .isEqualTo(7.5);
+                                    .isEqualTo(5.0);
                             assertThat(finding.vulnerability().owaspTechnicalImpactScore())
-                                    .isEqualTo(7.5);
+                                    .isEqualTo(6.25);
+                            assertThat(finding.vulnerability().owaspBusinessImpactScore())
+                                    .isEqualTo(4.25);
                             assertThat(finding.vulnerability().severity()).isEqualTo("HIGH");
+                        })
+                        .anySatisfy(finding -> {
+                            // The calculator rejects this vector, so it is kept without sub-scores.
+                            assertThat(finding.vulnerability().vulnId()).isEqualTo("INT-002");
+                            assertThat(finding.vulnerability().owaspRRVector())
+                                    .isEqualTo(
+                                            "OWASP/SL:1/M:1/O:0/S:2/ED:1/EE:1/A:1/ID:1/LC:2/LI:1/LAV:1/LAC:1/FD:1/RD:1/NC:2/PV:3");
+                            assertThat(finding.vulnerability().owaspLikelihoodScore())
+                                    .isNull();
+                            assertThat(finding.vulnerability().owaspTechnicalImpactScore())
+                                    .isNull();
+                            assertThat(finding.vulnerability().owaspBusinessImpactScore())
+                                    .isNull();
                         }));
     }
 

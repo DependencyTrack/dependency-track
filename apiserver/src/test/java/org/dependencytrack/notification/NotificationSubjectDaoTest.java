@@ -19,10 +19,12 @@
 package org.dependencytrack.notification;
 
 import com.google.protobuf.util.JsonFormat;
+import net.javacrumbs.jsonunit.core.Option;
 import org.dependencytrack.PersistenceCapableTest;
 import org.dependencytrack.kevdatasource.api.KevAssertion;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Component;
+import org.dependencytrack.model.FindingKey;
 import org.dependencytrack.model.NotificationPublisher;
 import org.dependencytrack.model.NotificationRule;
 import org.dependencytrack.model.Policy;
@@ -51,6 +53,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
@@ -624,6 +627,127 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                           ]
                         }
                         """);
+    }
+
+    @Test
+    public void shouldUseAnalysisOwaspRiskScoresInVulnerabilitySubjects() throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var componentA = new Component();
+        componentA.setProject(project);
+        componentA.setName("acme-lib-a");
+        qm.persist(componentA);
+
+        final var componentB = new Component();
+        componentB.setProject(project);
+        componentB.setName("acme-lib-b");
+        qm.persist(componentB);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-100");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setOwaspRRLikelihoodScore(BigDecimal.valueOf(3.1));
+        vuln.setOwaspRRTechnicalImpactScore(BigDecimal.valueOf(3.2));
+        vuln.setOwaspRRBusinessImpactScore(BigDecimal.valueOf(3.3));
+        vuln.setOwaspRRVector("owaspRrVector");
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, componentA, "internal");
+        qm.addVulnerability(vuln, componentB, "internal");
+
+        // A carries a scorable vector, B a score without a vector.
+        useJdbiTransaction(handle -> {
+            final var dao = handle.attach(FindingAnalysisDao.class);
+            dao.makeAnalysis(new MakeAnalysisCommand(componentA.getId(), vuln.getId())
+                    .withOwasp(
+                            "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5",
+                            new BigDecimal("27.0")));
+            dao.makeAnalysis(
+                    new MakeAnalysisCommand(componentB.getId(), vuln.getId()).withOwasp(null, new BigDecimal("27.0")));
+        });
+
+        final String scoresOfA = /* language=JSON */ """
+                {
+                  "owaspRRLikelihood": 5.0,
+                  "owaspRRTechnicalImpact": 6.25,
+                  "owaspRRBusinessImpact": 4.25,
+                  "owaspRRVector": "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5"
+                }
+                """;
+        final String[] owaspFields = {
+            "owaspRRLikelihood", "owaspRRTechnicalImpact", "owaspRRBusinessImpact", "owaspRRVector"
+        };
+
+        final List<NewVulnerabilitySubject> newVulnSubjects = withJdbiHandle(handle -> handle.attach(
+                        NotificationSubjectDao.class)
+                .getForNewVulnerabilities(
+                        List.of(componentA.getId(), componentB.getId()), List.of(vuln.getId(), vuln.getId()), false));
+        assertThat(newVulnSubjects)
+                .satisfiesExactlyInAnyOrder(
+                        subject -> {
+                            assertThat(subject.getComponent().getName()).isEqualTo("acme-lib-a");
+                            assertThatJson(JsonFormat.printer().print(subject.getVulnerability()))
+                                    .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                                    .isEqualTo(scoresOfA);
+                        },
+                        subject -> {
+                            assertThat(subject.getComponent().getName()).isEqualTo("acme-lib-b");
+                            assertThatJson(JsonFormat.printer().print(subject.getVulnerability()))
+                                    .isObject()
+                                    .doesNotContainKeys(owaspFields);
+                        });
+
+        final List<NewVulnerableDependencySubject> newVulnDependencySubjects =
+                withJdbiHandle(handle -> handle.attach(NotificationSubjectDao.class)
+                        .getForNewVulnerableDependencies(List.of(componentA.getId(), componentB.getId())));
+        assertThat(newVulnDependencySubjects)
+                .satisfiesExactlyInAnyOrder(
+                        subject -> {
+                            assertThat(subject.getComponent().getName()).isEqualTo("acme-lib-a");
+                            assertThat(subject.getVulnerabilitiesList())
+                                    .satisfiesExactly(subjectVuln -> assertThatJson(
+                                                    JsonFormat.printer().print(subjectVuln))
+                                            .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                                            .isEqualTo(scoresOfA));
+                        },
+                        subject -> {
+                            assertThat(subject.getComponent().getName()).isEqualTo("acme-lib-b");
+                            assertThat(subject.getVulnerabilitiesList())
+                                    .satisfiesExactly(subjectVuln -> assertThatJson(
+                                                    JsonFormat.printer().print(subjectVuln))
+                                            .isObject()
+                                            .doesNotContainKeys(owaspFields));
+                        });
+
+        final List<VulnerabilityAnalysisDecisionChangeSubject> auditChangeSubjects =
+                withJdbiHandle(handle -> handle.attach(NotificationSubjectDao.class)
+                        .getForProjectAuditChanges(List.of(
+                                new GetProjectAuditChangeNotificationSubjectQuery(
+                                        componentA.getId(), vuln.getId(), AnalysisState.NOT_SET, false),
+                                new GetProjectAuditChangeNotificationSubjectQuery(
+                                        componentB.getId(), vuln.getId(), AnalysisState.NOT_SET, false))));
+        assertThat(auditChangeSubjects)
+                .satisfiesExactly(
+                        subject -> assertThatJson(JsonFormat.printer().print(subject.getVulnerability()))
+                                .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                                .isEqualTo(scoresOfA),
+                        subject -> assertThatJson(JsonFormat.printer().print(subject.getVulnerability()))
+                                .isObject()
+                                .doesNotContainKeys(owaspFields));
+
+        final var findingKeyA = new FindingKey(componentA.getId(), vuln.getId());
+        final var findingKeyB = new FindingKey(componentB.getId(), vuln.getId());
+        final Map<FindingKey, org.dependencytrack.notification.proto.v1.Vulnerability> vulnsByFindingKey =
+                withJdbiHandle(handle -> handle.attach(NotificationSubjectDao.class)
+                        .getVulnsByFindingKey(List.of(findingKeyA, findingKeyB)));
+        assertThatJson(JsonFormat.printer().print(vulnsByFindingKey.get(findingKeyA)))
+                .withOptions(Option.IGNORING_EXTRA_FIELDS)
+                .isEqualTo(scoresOfA);
+        assertThatJson(JsonFormat.printer().print(vulnsByFindingKey.get(findingKeyB)))
+                .isObject()
+                .doesNotContainKeys(owaspFields);
     }
 
     @Test

@@ -43,6 +43,7 @@ import org.dependencytrack.model.ComponentIdentity;
 import org.dependencytrack.model.ComponentOccurrence;
 import org.dependencytrack.model.ComponentProperty;
 import org.dependencytrack.model.ExternalReference;
+import org.dependencytrack.model.FindingKey;
 import org.dependencytrack.model.OrganizationalContact;
 import org.dependencytrack.model.OrganizationalEntity;
 import org.dependencytrack.model.Policy;
@@ -92,6 +93,7 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -3711,6 +3713,9 @@ class ProjectResourceTest extends ResourceTest {
                         .withJustification(AnalysisJustification.REQUIRES_ENVIRONMENT)
                         .withResponse(AnalysisResponse.WILL_NOT_FIX)
                         .withDetails("details")
+                        .withOwasp(
+                                "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5",
+                                new BigDecimal("7.5"))
                         .withCommenter("commenter")
                         .withComment("comment")));
 
@@ -3907,6 +3912,18 @@ class ProjectResourceTest extends ResourceTest {
                                     .mapTo(Long.class)
                                     .one());
                             assertThat(clonedVulnPolicyId).isNotNull();
+
+                            final var clonedFindingKey = new FindingKey(clonedComponent.getId(), vuln.getId());
+                            final FindingAnalysisDao.Analysis clonedStoredAnalysis =
+                                    withJdbiHandle(handle -> handle.attach(FindingAnalysisDao.class)
+                                            .getAnalyses(clonedProject.getId(), List.of(clonedFindingKey))
+                                            .get(clonedFindingKey));
+                            assertThat(clonedStoredAnalysis.owaspRRLikelihoodScore())
+                                    .isEqualByComparingTo("5.0");
+                            assertThat(clonedStoredAnalysis.owaspRRTechnicalImpactScore())
+                                    .isEqualByComparingTo("6.25");
+                            assertThat(clonedStoredAnalysis.owaspRRBusinessImpactScore())
+                                    .isEqualByComparingTo("4.25");
                         },
                         clonedComponent -> {
                             assertThat(clonedComponent.getUuid()).isNotEqualTo(componentA.getUuid());

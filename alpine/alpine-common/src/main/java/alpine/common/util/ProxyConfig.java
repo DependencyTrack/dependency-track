@@ -22,6 +22,7 @@ import java.net.InetSocketAddress;
 import java.net.Proxy;
 import java.net.URI;
 import java.net.URL;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -36,6 +37,7 @@ public final class ProxyConfig {
 
     private String host;
     private int port;
+    private String scheme = "http";
     private String domain;
     private String username;
     private String password;
@@ -103,6 +105,26 @@ public final class ProxyConfig {
 
     public void setPort(final int port) {
         this.port = port;
+    }
+
+    /**
+     * Returns the scheme used to connect to the proxy.
+     *
+     * @return The proxy scheme, {@code http} by default
+     * @since 5.3.0
+     */
+    public String getScheme() {
+        return scheme;
+    }
+
+    /**
+     * Sets the scheme used to connect to the proxy.
+     *
+     * @param scheme The proxy scheme
+     * @since 5.3.0
+     */
+    public void setScheme(final String scheme) {
+        this.scheme = scheme.toLowerCase(Locale.ROOT);
     }
 
     public String getDomain() {

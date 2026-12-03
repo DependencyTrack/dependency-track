@@ -24,6 +24,8 @@ import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.proc.BadJOSEException;
 import com.nimbusds.jwt.SignedJWT;
+import com.nimbusds.oauth2.sdk.http.HTTPRequest;
+import com.nimbusds.oauth2.sdk.http.HTTPResponse;
 import com.nimbusds.oauth2.sdk.id.ClientID;
 import com.nimbusds.oauth2.sdk.id.Issuer;
 import com.nimbusds.openid.connect.sdk.claims.IDTokenClaimsSet;
@@ -126,7 +128,17 @@ class OidcIdTokenAuthenticator {
         final var proxyCfg = ProxyUtil.getProxyConfig();
         if (proxyCfg != null && proxyCfg.shouldProxy(jwksUrl)) {
             LOGGER.debug("Using proxy to fetch JWK set");
-            fetched = JWKSet.load(jwksUrl, 0, 0, 0, proxyCfg.getProxy());
+            if ("https".equalsIgnoreCase(proxyCfg.getScheme())) {
+                final HTTPRequest httpRequest = new HTTPRequest(HTTPRequest.Method.GET, jwksUrl);
+                final HTTPResponse httpResponse = OidcHttpClient.send(httpRequest, proxyCfg);
+                if (httpResponse.getStatusCode() != HTTPResponse.SC_OK) {
+                    throw new IOException("Couldn't download JWK set from " + jwksUrl +
+                            ": Status code " + httpResponse.getStatusCode());
+                }
+                fetched = JWKSet.parse(httpResponse.getContent());
+            } else {
+                fetched = JWKSet.load(jwksUrl, 0, 0, 0, proxyCfg.getProxy());
+            }
         } else {
             fetched = JWKSet.load(jwksUrl);
         }

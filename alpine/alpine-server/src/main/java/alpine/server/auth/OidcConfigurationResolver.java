@@ -91,11 +91,7 @@ public class OidcConfigurationResolver {
             HTTPRequest httpRequest = new HTTPRequest(HTTPRequest.Method.GET, configURL);
             final ProxyConfig proxyCfg = ProxyUtil.getProxyConfig();
 
-            if (proxyCfg != null && proxyCfg.shouldProxy(configURL)) {
-                httpRequest.setProxy(proxyCfg.getProxy());
-            }
-
-            HTTPResponse httpResponse = httpRequest.send();
+            HTTPResponse httpResponse = OidcHttpClient.send(httpRequest, proxyCfg);
 
             if (httpResponse.getStatusCode() != 200) {
                 throw new IOException("Couldn't download OpenID Provider metadata from " + configURL +

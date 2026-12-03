@@ -50,10 +50,7 @@ class OidcUserInfoAuthenticator {
             HTTPRequest httpRequest = new UserInfoRequest(configuration.getUserInfoEndpointUri(), new BearerAccessToken(accessToken)).toHTTPRequest();
             final ProxyConfig proxyCfg = ProxyUtil.getProxyConfig();
 
-            if (proxyCfg != null && proxyCfg.shouldProxy(configuration.getUserInfoEndpointUri().toURL())) {
-                httpRequest.setProxy(proxyCfg.getProxy());
-            }
-            final var httpResponse = httpRequest.send();
+            final var httpResponse = OidcHttpClient.send(httpRequest, proxyCfg);
             userInfoResponse = UserInfoResponse.parse(httpResponse);
         } catch (IOException e) {
             LOGGER.error("UserInfo request failed", e);

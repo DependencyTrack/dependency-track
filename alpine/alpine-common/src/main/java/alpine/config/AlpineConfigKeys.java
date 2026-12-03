@@ -48,6 +48,7 @@ public final class AlpineConfigKeys {
     public static final String OIDC_AUTH_CUSTOMIZER = "dt.oidc.auth-customizer";
     public static final String HTTP_PROXY_HOST = "dt.http.proxy.host";
     public static final String HTTP_PROXY_PORT = "dt.http.proxy.port";
+    public static final String HTTP_PROXY_SCHEME = "dt.http.proxy.scheme";
     public static final String HTTP_PROXY_USERNAME = "dt.http.proxy.auth.username";
     public static final String HTTP_PROXY_PASSWORD = "dt.http.proxy.auth.password";
     public static final String NO_PROXY = "dt.http.proxy.exclusions";

@@ -38,6 +38,7 @@ import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.config.RegisterRowMapper;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.customizer.BindMap;
+import org.jdbi.v3.sqlobject.customizer.BindMethods;
 import org.jdbi.v3.sqlobject.customizer.Define;
 import org.jdbi.v3.sqlobject.customizer.DefineNamedBindings;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
@@ -695,4 +696,87 @@ public interface ComponentDao extends SqlObject, PaginationSupport {
             return new ListedComponent(component, publishedAtMicros);
         }
     }
+
+    public record ComponentHashes(
+            String md5,
+            String sha1,
+            String sha256,
+            String sha384,
+            String sha512,
+            String sha3256,
+            String sha3384,
+            String sha3512,
+            String blake2b256,
+            String blake2b384,
+            String blake2b512,
+            String blake3,
+            String streebog256,
+            String streebog512) {}
+
+    public record ComponentUpdate(
+            UUID uuid,
+            String name,
+            String description,
+            String group,
+            String version,
+            String classifier,
+            String filename,
+            String extension,
+            ComponentHashes hashes,
+            String cpe,
+            String publisher,
+            String supplier,
+            String authors,
+            String purl,
+            String purlCoordinates,
+            String swidTagId,
+            boolean internal,
+            String copyright,
+            String notes,
+            Long licenseId,
+            String license,
+            String licenseExpression,
+            String licenseUrl) {}
+
+    @SqlQuery("""
+        UPDATE "COMPONENT"
+           SET "NAME" = :name
+             , "DESCRIPTION" = :description
+             , "GROUP" = :group
+             , "VERSION" = :version
+             , "CLASSIFIER" = :classifier
+             , "FILENAME" = :filename
+             , "EXTENSION" = :extension
+             , "PURL" = :purl
+             , "PURLCOORDINATES" = :purlCoordinates
+             , "CPE" = :cpe
+             , "PUBLISHER" = :publisher
+             , "SUPPLIER" = :supplier
+             , "AUTHORS" = :authors
+             , "SWIDTAGID" = :swidTagId
+             , "COPYRIGHT" = :copyright
+             , "LICENSE_ID" = :licenseId
+             , "LICENSE" = :license
+             , "LICENSE_EXPRESSION" = :licenseExpression
+             , "LICENSE_URL" = :licenseUrl
+             , "MD5" = :hashes.md5
+             , "SHA1" = :hashes.sha1
+             , "SHA_256" = :hashes.sha256
+             , "SHA_384" = :hashes.sha384
+             , "SHA_512" = :hashes.sha512
+             , "SHA3_256" = :hashes.sha3256
+             , "SHA3_384" = :hashes.sha3384
+             , "SHA3_512" = :hashes.sha3512
+             , "BLAKE2B_256" = :hashes.blake2b256
+             , "BLAKE2B_384" = :hashes.blake2b384
+             , "BLAKE2B_512" = :hashes.blake2b512
+             , "BLAKE3" = :hashes.blake3
+             , "STREEBOG_256" = :hashes.streebog256
+             , "STREEBOG_512" = :hashes.streebog512
+             , "TEXT" = :notes
+             , "INTERNAL" = :internal
+         WHERE "UUID" = :uuid
+     RETURNING "ID"
+        """)
+    long updateComponent(@BindMethods ComponentUpdate componentUpdate);
 }

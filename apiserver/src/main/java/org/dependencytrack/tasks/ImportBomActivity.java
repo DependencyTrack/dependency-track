@@ -339,11 +339,14 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 dao.upsertProjectMetadata(projectId, bom.projectMetadata());
             }
 
-            final Map<String, Long> licenseIds = dao.getLicenseIdsByIdOrName(bom.components().stream()
+            final Set<String> licenseIdsOrNames = bom.components().stream()
                     .flatMap(component -> component.getLicenseCandidates().stream())
                     .flatMap(license -> Stream.of(license.getId(), license.getName()))
                     .filter(StringUtils::isNotBlank)
-                    .collect(Collectors.toSet()));
+                    .collect(Collectors.toSet());
+
+            final Map<String, Long> licenseIds =
+                    handle.attach(ComponentLicenseDao.class).getLicenseIdsByIdOrName(handle, licenseIdsOrNames);
 
             LOGGER.info("Processing {} components", bom.components().size());
             reconcileComponents(dao, projectId, bom, licenseIds);

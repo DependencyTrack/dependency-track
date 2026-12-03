@@ -23,6 +23,7 @@ put:
   parameters:
     - name: uuid
       in: path
+      description: The UUID of the component to update
       required: true
       schema:
         type: string
@@ -34,7 +35,7 @@ put:
         schema:
           $ref: "./schemas/update-component-request.yaml"
   responses:
-    "200":
+    "204":
       description: Component Updated
     "400":
       description: Bad Request

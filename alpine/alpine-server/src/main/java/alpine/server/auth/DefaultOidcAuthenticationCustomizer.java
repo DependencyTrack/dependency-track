@@ -99,8 +99,8 @@ public class DefaultOidcAuthenticationCustomizer implements OidcAuthenticationCu
         profile.setGroups(selectProfileClaim(left.getGroups(), right.getGroups()));
         profile.setEmail(selectProfileClaim(left.getEmail(), right.getEmail()));
 
-        JSONObject customValues = left.getCustomValues();
-        customValues.merge(right.getCustomValues());
+        final var customValues = new JSONObject(right.getCustomValues());
+        customValues.putAll(left.getCustomValues());
         profile.setCustomValues(customValues);
 
         return profile;

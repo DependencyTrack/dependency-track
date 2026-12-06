@@ -129,9 +129,22 @@ Filters make it possible to export very large selections without sending every U
 In the frontend, selecting all rows of a paginated table only selects the visible page,
 so "everything that matches the current filters" is the option that covers large portfolios.
 
-The options are the output format (CycloneDX JSON or XML), the CycloneDX specification version,
-and the variant (inventory, inventory with vulnerabilities, or VDR). These match the options
+The options are the output format (CycloneDX JSON or XML, or CSV), the CycloneDX specification version,
+and the variant (inventory, inventory with vulnerabilities, or VDR). Apart from CSV, these match the options
 of the existing single-project export.
+
+CSV is for users who work with the inventory in a spreadsheet or load it into other tools.
+A CSV export produces one combined table with a row per component of every exported project.
+Each row carries the project's UUID, name and version, followed by the component's identity,
+type, scope, package URL, CPE, licenses, SHA-256 hash, supplier and author.
+With vulnerabilities, each row also lists the IDs and the number of the vulnerabilities that affect the component.
+Like the project's metrics, these leave out suppressed findings.
+CSV has no specification version, and offers no VDR variant, because a VDR is a CycloneDX document.
+The database enforces both rules.
+Component data comes from uploaded SBOMs, so values that a spreadsheet would run as a formula
+are prefixed with `'`, to prevent CSV injection. Values that contain `;` are quoted,
+because spreadsheets in many locales split fields at `;`.
+The file starts with a UTF-8 byte order mark, so that spreadsheets read non-ASCII names correctly.
 
 ### Permissions and access control
 
@@ -147,41 +160,61 @@ Only the principal that created an export can read, download or delete it.
 
 We will add two tables to the main schema:
 
-* One row per export. It holds the owner, the selection, the options, the status, progress counters,
+* One row per export. It holds the owner, the options, the status, progress counters,
   timestamps, the expiry time, and a failure reason.
-* One row per project in an export. It holds the project reference, the outcome for that project,
-  and the reference to its file in file storage.
+* One row per project in an export. It holds the project's ID, UUID, name and version,
+  the outcome for that project, and the reference to its file in file storage.
 
 We cannot rely on the workflow run alone for this state. Workflow runs are deleted after a retention period
 (one day by default), and a resolved selection of 100k projects is too large to pass around as a workflow argument.
 
+The owner of an export is either a user, which includes service accounts, or a team API key.
+When the owner is deleted, the export is not deleted with it. Its rows are the only references
+to its files, so the owner is set to null instead, and the cleanup task deletes the export and its files.
+
+The per-project rows have no foreign key to the project table on purpose.
+A project that is deleted while the export runs must stay visible as *skipped*.
+
+### Selection
+
+The selection is resolved when the export is created, in the same transaction that creates the export.
+One `INSERT ... SELECT` statement copies the matching projects into the per-project table.
+It applies portfolio access control with the principal of the request.
+This must happen in the request, because background work runs without a principal,
+and access control would not apply there.
+
+A single statement keeps this fast even for 100k projects, and the request fails before anything is queued
+when the selection is empty, or when explicitly given projects do not exist or are not accessible.
+
 ### Workflow
 
-Each export is one `export-sboms` workflow run with two steps:
-
-1. **Resolve the selection.** Read the matching project IDs page by page, apply access control,
-   and write them into the per-project table in batches. The total is known after this step.
-2. **Export in batches.** Process the projects in batches, for example of 100 projects per activity.
-   For each project, build its SBOM, compress it, and store it in file storage.
-   Record the file reference and the outcome in the per-project table.
+Each export is one `export-sboms` workflow run. It processes the projects of the export in batches
+of 100 projects per activity. For each project, it builds the SBOM and stores it in file storage,
+which compresses it. For CSV, it stores the project's rows instead, without a header. It records the file reference and the outcome in the per-project table,
+one batch at a time.
 
 Batches are small so that each activity stays well within the execution timeout from [ADR 034].
-A batch is safe to retry. A retry only processes projects that do not have a file yet.
-The work checks for interrupts once per batch.
+After 50 batches, the run continues as new, so that its history stays small for very large exports.
+A batch is safe to retry. A retry only processes projects that are still pending,
+and a project's file name is stable, so a retried project overwrites its earlier file.
+The work checks for interrupts once per project.
 
 A project that is deleted while the export runs is skipped and counted as skipped, not as failed.
-A project that fails to export is recorded with its error, and the export continues.
-The final status is *completed*, *completed with errors*, *failed* or *cancelled*.
+A project whose SBOM cannot be built is recorded with its error, and the export continues.
+Problems with file storage or the database fail the batch, so that it is retried.
+When a batch fails for good, the export is marked as *failed* instead of being left running.
+The final status is *completed*, *completed with errors*, or *failed*.
 
 All export runs share one concurrency key, so only one export runs at a time in the cluster.
-Other exports wait in the *queued* state. Export runs use a lower priority than BOM imports and analyses.
-A principal can have at most one queued or running export. Creating another one returns `409 Conflict`.
+Other exports wait in the *queued* state. Export runs use a lower priority than BOM imports.
+A principal can have at most one queued or running export. A unique partial index enforces this
+in the database, so concurrent requests cannot get around it. Creating another one returns `409 Conflict`.
 
 ```mermaid
 flowchart LR
-    A["POST /sbom-exports"] --> B["Export row: queued"]
-    B --> C["Resolve selection<br/>(batches, access control)"]
-    C --> D["Export batch<br/>(build, compress, store)"]
+    A["POST /sbom-exports"] --> B["Resolve selection<br/>(one statement, access control)"]
+    B --> C["Export row: queued"]
+    C --> D["Export batch<br/>(build, store)"]
     D -->|more batches| D
     D --> E["Export row: completed"]
     E --> F["GET .../content<br/>streams ZIP"]
@@ -192,7 +225,8 @@ flowchart LR
 
 The download streams a ZIP archive that is built on the fly from the stored files.
 The API server never holds the whole archive in memory or on disk.
-Each project is one entry in the archive, named after the project name, version and UUID.
+For CycloneDX formats, each project is one entry in the archive, named after the project name, version and UUID.
+For CSV, the archive holds one `components.csv`: the header once, followed by the stored rows of each project in turn.
 The archive also contains a manifest. The manifest lists every project in the export with its outcome,
 so users can see what was skipped or failed.
 
@@ -200,7 +234,8 @@ so users can see what was skipped or failed.
 
 An export expires a configurable time after it completes. The default is 24 hours.
 A scheduled maintenance task deletes expired exports and their files.
-Deleting an export through the API does the same immediately.
+Deleting an export through the API does the same immediately. It also cancels the export if it is still running.
+The retention is set with `dt.sbom-export.retention-ms`.
 
 ### Memory for large projects
 
@@ -219,12 +254,13 @@ The frontend lives in a separate repository and follows its existing design and 
 * The project list gains row selection and an *Export SBOMs* action.
   The action exports either the selected projects, or all projects that match the current filters.
 * A dialog based on the existing *Export Project* dialog lets the user choose the type, the format
-  and the CycloneDX version.
+  and, for CycloneDX formats, the CycloneDX version.
 * A list of the user's exports shows status, progress, expiry and a download link.
 
 ### Out of scope
 
 * SPDX output.
+* One CSV file per project, and CSV tables of services or dependencies.
 * VEX documents. They have their own endpoint today and can be added to bulk export later.
 * Scheduled or recurring exports.
 * Pushing exports to external destinations, such as a customer's object storage.

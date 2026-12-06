@@ -47,6 +47,22 @@ public record ListAllProjectsQuery(
         @Nullable SortBy sortBy,
         @Nullable SortDirection sortDirection) {
 
+    public ProjectListFilter filter() {
+        return new ProjectListFilter(
+                nameContains,
+                versionContains,
+                tags,
+                teams,
+                parentUuid,
+                ancestorUuid,
+                onlyRoot,
+                isActive,
+                isLatest,
+                lastBomImportSince,
+                lastBomImportBefore,
+                classifiers);
+    }
+
     public enum SortBy {
         NAME,
         GROUP,

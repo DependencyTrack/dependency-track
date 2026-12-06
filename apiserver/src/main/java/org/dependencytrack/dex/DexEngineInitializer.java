@@ -66,9 +66,13 @@ import org.dependencytrack.policy.vulnerability.SyncVulnPolicyBundleWorkflow;
 import org.dependencytrack.proto.internal.workflow.v1.AnalyzeProjectWorkflowArg;
 import org.dependencytrack.proto.internal.workflow.v1.DeleteFilesArgument;
 import org.dependencytrack.proto.internal.workflow.v1.EvalProjectPoliciesArg;
+import org.dependencytrack.proto.internal.workflow.v1.ExportSbomBatchArg;
+import org.dependencytrack.proto.internal.workflow.v1.ExportSbomBatchRes;
+import org.dependencytrack.proto.internal.workflow.v1.ExportSbomsArg;
 import org.dependencytrack.proto.internal.workflow.v1.FetchPackageMetadataResolutionCandidatesArg;
 import org.dependencytrack.proto.internal.workflow.v1.FetchPackageMetadataResolutionCandidatesRes;
 import org.dependencytrack.proto.internal.workflow.v1.FetchProjectMetricsUpdateCandidatesRes;
+import org.dependencytrack.proto.internal.workflow.v1.FinishSbomExportArg;
 import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
 import org.dependencytrack.proto.internal.workflow.v1.ImportVexArg;
 import org.dependencytrack.proto.internal.workflow.v1.InvokeVulnAnalyzerArg;
@@ -87,6 +91,9 @@ import org.dependencytrack.proto.internal.workflow.v1.ResolvePackageMetadataWork
 import org.dependencytrack.proto.internal.workflow.v1.SyncVulnPolicyBundleArg;
 import org.dependencytrack.proto.internal.workflow.v1.UpdateProjectMetricsArg;
 import org.dependencytrack.proto.internal.workflow.v1.VulnAnalysisWorkflowArg;
+import org.dependencytrack.sbomexport.ExportSbomBatchActivity;
+import org.dependencytrack.sbomexport.ExportSbomsWorkflow;
+import org.dependencytrack.sbomexport.FinishSbomExportActivity;
 import org.dependencytrack.secret.management.SecretManager;
 import org.dependencytrack.tasks.IdentifyInternalComponentsActivity;
 import org.dependencytrack.tasks.IdentifyInternalComponentsWorkflow;
@@ -192,6 +199,11 @@ public final class DexEngineInitializer implements ServletContextListener {
         engine.registerWorkflow(
                 new ImportVexWorkflow(), protoConverter(ImportVexArg.class), voidConverter(), Duration.ofMinutes(1));
         engine.registerWorkflow(
+                new ExportSbomsWorkflow(),
+                protoConverter(ExportSbomsArg.class),
+                voidConverter(),
+                Duration.ofMinutes(1));
+        engine.registerWorkflow(
                 new MirrorVulnDataSourceWorkflow(),
                 protoConverter(MirrorVulnDataSourceArg.class),
                 voidConverter(),
@@ -241,6 +253,17 @@ public final class DexEngineInitializer implements ServletContextListener {
                 voidConverter());
         registerActivity(
                 engine, new ImportVexActivity(fileStorage), protoConverter(ImportVexArg.class), voidConverter());
+        registerActivity(
+                engine,
+                new ExportSbomBatchActivity(fileStorage),
+                protoConverter(ExportSbomBatchArg.class),
+                protoConverter(ExportSbomBatchRes.class));
+        registerActivity(
+                engine,
+                new FinishSbomExportActivity(
+                        Duration.ofMillis(config.getValue(ConfigKeys.SBOM_EXPORT_RETENTION_MS, long.class))),
+                protoConverter(FinishSbomExportArg.class),
+                voidConverter());
         registerActivity(
                 engine,
                 new DeleteFilesActivity(fileStorage),

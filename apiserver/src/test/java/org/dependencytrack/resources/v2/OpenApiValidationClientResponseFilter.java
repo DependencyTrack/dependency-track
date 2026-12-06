@@ -86,8 +86,9 @@ public class OpenApiValidationClientResponseFilter implements ClientResponseFilt
 
         // Read the response content and assign it back to the response context.
         // Without this, clients won't be able to read the response any more.
-        final String responseText = new String(responseContext.getEntityStream().readAllBytes());
-        responseContext.setEntityStream(new ByteArrayInputStream(responseText.getBytes()));
+        final byte[] responseBytes = responseContext.getEntityStream().readAllBytes();
+        responseContext.setEntityStream(new ByteArrayInputStream(responseBytes));
+        final String responseText = new String(responseBytes);
 
         // Identity the correct response object in the spec based on the status.
         final String responseStatus = String.valueOf(responseContext.getStatus());
@@ -124,6 +125,12 @@ public class OpenApiValidationClientResponseFilter implements ClientResponseFilt
                         responseText)
                 .contains(responseContentType);
         final MediaType mediaType = responseDef.getContent().get(responseContentType);
+
+        // Binary content, e.g. an archive, can only be checked for its status and media type.
+        if ("string".equals(mediaType.getSchema().getType())
+                && "binary".equals(mediaType.getSchema().getFormat())) {
+            return;
+        }
 
         // Serialize the response schema to JSON so it can be used for validation.
         // NB: The schema already has all $refs resolved so can be handled "standalone".

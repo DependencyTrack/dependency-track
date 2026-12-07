@@ -172,6 +172,10 @@ public class ComponentIdentity {
         return scope;
     }
 
+    private Scope scopeForIdentity() {
+        return objectType == ObjectType.COMPONENT ? Objects.requireNonNullElse(scope, Scope.REQUIRED) : scope;
+    }
+
     @Override
     public boolean equals(final Object o) {
         if (this == o) {
@@ -190,12 +194,13 @@ public class ComponentIdentity {
                 && Objects.equals(name, that.name)
                 && Objects.equals(version, that.version)
                 && Objects.equals(uuid, that.uuid)
-                && Objects.equals(scope, that.scope);
+                && scopeForIdentity() == that.scopeForIdentity();
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scope);
+        return Objects.hash(
+                objectType, purl, purlCoordinates, cpe, swidTagId, group, name, version, uuid, scopeForIdentity());
     }
 
     public ObjectNode toJSON() {

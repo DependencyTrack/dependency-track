@@ -52,6 +52,7 @@ import org.dependencytrack.model.Project;
 import org.dependencytrack.model.ProjectCollectionLogic;
 import org.dependencytrack.model.ProjectMetadata;
 import org.dependencytrack.model.RepositoryType;
+import org.dependencytrack.model.Scope;
 import org.dependencytrack.model.ServiceComponent;
 import org.dependencytrack.model.Tag;
 import org.dependencytrack.model.ViolationAnalysis;
@@ -3657,6 +3658,7 @@ class ProjectResourceTest extends ResourceTest {
         componentA.setVersion("2.0.0");
         componentA.setSwidTagId("swidTagId");
         componentA.setSupplier(componentSupplier);
+        componentA.setScope(Scope.REQUIRED);
         qm.persist(componentA);
 
         final var componentOccurrence = new ComponentOccurrence();
@@ -3814,7 +3816,8 @@ class ProjectResourceTest extends ResourceTest {
                             "uuid": "${json-unit.matches:notSourceComponentUuid}",
                             "name": "acme-lib-a",
                             "version": "2.0.0",
-                            "swidTagId":"swidTagId"
+                            "swidTagId":"swidTagId",
+                            "scope": "REQUIRED"
                           }
                         ]
                         """);
@@ -3842,6 +3845,7 @@ class ProjectResourceTest extends ResourceTest {
                             assertThat(clonedComponent.getName()).isEqualTo("acme-lib-a");
                             assertThat(clonedComponent.getVersion()).isEqualTo("2.0.0");
                             assertThat(clonedComponent.getSwidTagId()).isEqualTo("swidTagId");
+                            assertThat(clonedComponent.getScope()).isEqualTo(Scope.REQUIRED);
                             assertThat(clonedComponent.getSupplier()).isNotNull();
                             assertThat(clonedComponent.getSupplier().getName()).isEqualTo("componentSupplier");
                             assertThatJson(clonedComponent.getDirectDependencies())

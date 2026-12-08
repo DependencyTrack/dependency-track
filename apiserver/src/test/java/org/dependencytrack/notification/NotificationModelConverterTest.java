@@ -18,11 +18,15 @@
  */
 package org.dependencytrack.notification;
 
+import org.dependencytrack.epss.Epss;
 import org.dependencytrack.model.Project;
 import org.dependencytrack.model.Tag;
+import org.dependencytrack.model.Vulnerability;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.util.Set;
 import java.util.UUID;
 
@@ -57,5 +61,30 @@ class NotificationModelConverterTest {
                         .setIsActive(false)
                         .setIsLatest(isLatest)
                         .build());
+    }
+
+    @Test
+    void shouldConvertVulnerabilityEpss() {
+        final var vuln = new Vulnerability();
+        vuln.setUuid(UUID.randomUUID());
+        vuln.setVulnId("CVE-123");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setEpss(new Epss("CVE-123", new BigDecimal("0.5"), new BigDecimal("0.9")));
+
+        final var converted = NotificationModelConverter.convert(vuln);
+        assertThat(converted.getEpssScore()).isEqualTo(0.5);
+        assertThat(converted.getEpssPercentile()).isEqualTo(0.9);
+    }
+
+    @Test
+    void shouldNotSetEpssWhenVulnerabilityHasNone() {
+        final var vuln = new Vulnerability();
+        vuln.setUuid(UUID.randomUUID());
+        vuln.setVulnId("CVE-123");
+        vuln.setSource(Vulnerability.Source.NVD);
+
+        final var converted = NotificationModelConverter.convert(vuln);
+        assertThat(converted.hasEpssScore()).isFalse();
+        assertThat(converted.hasEpssPercentile()).isFalse();
     }
 }

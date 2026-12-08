@@ -18,12 +18,9 @@
  */
 package alpine.server.persistence;
 
-import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.datanucleus.api.jdo.JDOPersistenceManagerFactory;
 import org.datanucleus.management.FactoryStatistics;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -32,23 +29,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 final class PersistenceManagerFactoryTest {
-
-    private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-
-    @BeforeEach
-    void setUp() {
-        Metrics.addRegistry(meterRegistry);
-    }
-
-    @AfterEach
-    void tearDown() {
-        Metrics.globalRegistry.getMeters().stream()
-                .filter(meter -> meter.getId().getName().startsWith("datanucleus_"))
-                .toList()
-                .forEach(Metrics.globalRegistry::remove);
-        Metrics.removeRegistry(meterRegistry);
-        meterRegistry.close();
-    }
 
     @Test
     void shouldReportOverflowedDataNucleusCountersAsUnsigned() {
@@ -66,7 +46,8 @@ final class PersistenceManagerFactoryTest {
         when(statistics.getTransactionCommittedTotalCount()).thenReturn(-1);
         when(statistics.getTransactionRolledBackTotalCount()).thenReturn(Integer.MIN_VALUE);
 
-        new PersistenceManagerFactory().registerDataNucleusMetrics(pmfMock);
+        final var meterRegistry = new SimpleMeterRegistry();
+        new PersistenceManagerFactory().registerDataNucleusMetrics(pmfMock, meterRegistry);
 
         assertThat(meterRegistry.get("datanucleus_datastore_reads_total").functionCounter().count())
                 .isEqualTo(2_147_483_648.0);

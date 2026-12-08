@@ -152,6 +152,8 @@ public interface NotificationSubjectDao extends SqlObject {
                  , STRING_TO_ARRAY(v."CWES", ',') AS "vulnCwes"
                  , JSONB_VULN_ALIASES(v."SOURCE", v."VULNID") AS "vulnAliasesJson"
                  , <@sql.isKevColumn vulnSource='v."SOURCE"' vulnId='v."VULNID"'/> AS "vulnIsKev"
+                 , e."SCORE" AS "vulnEpssScore"
+                 , e."PERCENTILE" AS "vulnEpssPercentile"
                  , fa."ANALYZERIDENTITY" AS "vulnAnalyzerIdentity"
               FROM UNNEST(:componentIds, :vulnerabilityIds)
                 AS req(component_id, vulnerability_id)
@@ -164,6 +166,9 @@ public interface NotificationSubjectDao extends SqlObject {
                 ON p."ID" = c."PROJECT_ID"
              INNER JOIN "VULNERABILITY" AS v
                 ON v."ID" = req.vulnerability_id
+              LEFT JOIN LATERAL (
+                <@sql.epssBestRow vulnSource='v."SOURCE"' vulnId='v."VULNID"'/>
+              ) AS e ON TRUE
              INNER JOIN LATERAL (
                SELECT *
                  FROM "FINDINGATTRIBUTION" AS fa
@@ -278,6 +283,8 @@ public interface NotificationSubjectDao extends SqlObject {
                              , STRING_TO_ARRAY(v."CWES", ',') AS "vulnCwes"
                              , JSONB_VULN_ALIASES(v."SOURCE", v."VULNID") AS "vulnAliasesJson"
                              , <@sql.isKevColumn vulnSource='v."SOURCE"' vulnId='v."VULNID"'/> AS "vulnIsKev"
+                             , e."SCORE" AS "vulnEpssScore"
+                             , e."PERCENTILE" AS "vulnEpssPercentile"
                           FROM "COMPONENT" AS c
                          INNER JOIN "PROJECT" AS p
                             ON p."ID" = c."PROJECT_ID"
@@ -285,6 +292,9 @@ public interface NotificationSubjectDao extends SqlObject {
                             ON cv."COMPONENT_ID" = c."ID"
                          INNER JOIN "VULNERABILITY" AS v
                             ON v."ID" = cv."VULNERABILITY_ID"
+                          LEFT JOIN LATERAL (
+                            <@sql.epssBestRow vulnSource='v."SOURCE"' vulnId='v."VULNID"'/>
+                          ) AS e ON TRUE
                           LEFT JOIN "ANALYSIS" AS a
                             ON a."COMPONENT_ID" = c."ID"
                            AND a."VULNERABILITY_ID" = v."ID"
@@ -426,6 +436,8 @@ public interface NotificationSubjectDao extends SqlObject {
                              , STRING_TO_ARRAY(v."CWES", ',') AS "vulnCwes"
                              , JSONB_VULN_ALIASES(v."SOURCE", v."VULNID") AS "vulnAliasesJson"
                              , <@sql.isKevColumn vulnSource='v."SOURCE"' vulnId='v."VULNID"'/> AS "vulnIsKev"
+                             , e."SCORE" AS "vulnEpssScore"
+                             , e."PERCENTILE" AS "vulnEpssPercentile"
                              , req.analysis_state AS "vulnAnalysisState"
                              , req.suppressed AS "isVulnAnalysisSuppressed"
                              , format('/api/v1/vulnerability/source/%s/vuln/%s/projects', v."SOURCE", v."VULNID") AS "affectedProjectsApiUrl"
@@ -438,6 +450,9 @@ public interface NotificationSubjectDao extends SqlObject {
                             ON p."ID" = c."PROJECT_ID"
                          INNER JOIN "VULNERABILITY" AS v
                             ON v."ID" = req.vuln_db_id
+                          LEFT JOIN LATERAL (
+                            <@sql.epssBestRow vulnSource='v."SOURCE"' vulnId='v."VULNID"'/>
+                          ) AS e ON TRUE
                           LEFT JOIN "ANALYSIS" AS a
                             ON a."COMPONENT_ID" = req.component_id
                            AND a."VULNERABILITY_ID" = req.vuln_db_id
@@ -619,10 +634,15 @@ public interface NotificationSubjectDao extends SqlObject {
                              , STRING_TO_ARRAY(v."CWES", ',') AS "vulnCwes"
                              , JSONB_VULN_ALIASES(v."SOURCE", v."VULNID") AS "vulnAliasesJson"
                              , <@sql.isKevColumn vulnSource='v."SOURCE"' vulnId='v."VULNID"'/> AS "vulnIsKev"
+                             , e."SCORE" AS "vulnEpssScore"
+                             , e."PERCENTILE" AS "vulnEpssPercentile"
                           FROM UNNEST(:componentIds, :vulnDbIds)
                             AS t(component_id, vuln_db_id)
                          INNER JOIN "VULNERABILITY" AS v
                             ON v."ID" = t.vuln_db_id
+                          LEFT JOIN LATERAL (
+                            <@sql.epssBestRow vulnSource='v."SOURCE"' vulnId='v."VULNID"'/>
+                          ) AS e ON TRUE
                           LEFT JOIN "ANALYSIS" AS a
                             ON a."COMPONENT_ID" = t.component_id
                            AND a."VULNERABILITY_ID" = t.vuln_db_id

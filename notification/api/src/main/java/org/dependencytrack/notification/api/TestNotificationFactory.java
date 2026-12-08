@@ -443,6 +443,8 @@ public final class TestNotificationFactory {
                         .setName("Operation on Resource in Wrong Phase of Lifetime"))
                 .addCwes(Vulnerability.Cwe.newBuilder().setCweId(777).setName("Regular Expression without Anchors"))
                 .setIsKev(false)
+                .setEpssScore(0.5)
+                .setEpssPercentile(0.9)
                 .build();
     }
 

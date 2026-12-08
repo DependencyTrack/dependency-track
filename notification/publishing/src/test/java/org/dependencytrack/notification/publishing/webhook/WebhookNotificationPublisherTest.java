@@ -275,7 +275,9 @@ class WebhookNotificationPublisherTest extends AbstractNotificationPublisherTest
                                     "name": "Regular Expression without Anchors"
                                   }
                                 ],
-                                "isKev": false
+                                "isKev": false,
+                                "epssScore": 0.5,
+                                "epssPercentile": 0.9
                               },
                               "affectedProjectsReference": {
                                 "apiUri": "/api/v1/vulnerability/source/INTERNAL/vuln/INT-001/projects",
@@ -367,7 +369,9 @@ class WebhookNotificationPublisherTest extends AbstractNotificationPublisherTest
                                       "name": "Regular Expression without Anchors"
                                     }
                                   ],
-                                  "isKev": false
+                                  "isKev": false,
+                                  "epssScore": 0.5,
+                                  "epssPercentile": 0.9
                                 }
                               ]
                             }

@@ -259,6 +259,10 @@ paths:
     $ref: "./resources/projects/projects.yaml"
   /projects/{uuid}/boms/latest/content:
     $ref: "./resources/projects/project-bom-latest-content.yaml"
+  /projects/{uuid}/boms:
+    $ref: "./resources/projects/project-boms.yaml"
+  /projects/{uuid}/boms/{bom_uuid}/content:
+    $ref: "./resources/projects/project-bom-content.yaml"
   /projects/{uuid}/clone:
     $ref: "./resources/projects/project-clone.yaml"
   /projects/{uuid}/components:

@@ -2070,25 +2070,613 @@ public class ProjectsResourceTest extends ResourceTest {
         verify(FILE_STORAGE_MOCK).get(fileMetadata);
     }
 
-    private void persistBom(
+    @Test
+    void listProjectBomsShouldReturnBomsNewestFirst() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final Project otherProject = qm.createProject("Acme Other", null, "1.0", null, null, null, null, false);
+
+        final Instant olderImportedAt = Instant.parse("2026-01-01T00:00:00Z");
+        final Instant newerImportedAt = Instant.parse("2026-01-02T00:00:00Z");
+
+        final UUID olderBomUuid = persistBom(
+                project, olderImportedAt, "1.5", originalBomFileMetadata("older", "application/vnd.cyclonedx+json"));
+        final UUID newerBomUuid = persistBomWithoutMetadata(project, newerImportedAt, "1.6");
+        persistBom(
+                otherProject,
+                Instant.parse("2026-01-03T00:00:00Z"),
+                "1.6",
+                originalBomFileMetadata("other", "application/vnd.cyclonedx+json"));
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThatJson(getPlainTextBody(response))
+                .isEqualTo(
+                        /* language=JSON */ """
+                {
+                  "items": [
+                    {
+                      "uuid": "%s",
+                      "imported_at": %d,
+                      "bom_format": "CycloneDX",
+                      "spec_version": "1.6",
+                      "bom_version": 1,
+                      "content_available": false
+                    },
+                    {
+                      "uuid": "%s",
+                      "imported_at": %d,
+                      "bom_format": "CycloneDX",
+                      "spec_version": "1.5",
+                      "bom_version": 1,
+                      "content_available": true,
+                      "media_type": "application/vnd.cyclonedx+json"
+                    }
+                  ],
+                  "total": {
+                    "count": 2,
+                    "type": "EXACT"
+                  }
+                }
+                """.formatted(
+                                        newerBomUuid,
+                                        newerImportedAt.toEpochMilli(),
+                                        olderBomUuid,
+                                        olderImportedAt.toEpochMilli()));
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void listProjectBomsShouldPaginate() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final UUID oldestBomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6");
+        final UUID middleBomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-02T00:00:00Z"), "1.6");
+        final UUID newestBomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-03T00:00:00Z"), "1.6");
+
+        Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .queryParam("limit", 2)
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        final JsonObject firstPage = parseJsonObject(response);
+        assertThat(firstPage.getJsonArray("items"))
+                .extracting(item -> item.asJsonObject().getString("uuid"))
+                .containsExactly(newestBomUuid.toString(), middleBomUuid.toString());
+        assertThat(firstPage.containsKey("next_page_token")).isTrue();
+        assertThatJson(firstPage.getJsonObject("total").toString()).isEqualTo(/* language=JSON */ """
+                {
+                  "count": 3,
+                  "type": "EXACT"
+                }
+                """);
+
+        response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .queryParam("limit", 2)
+                .queryParam("page_token", firstPage.getString("next_page_token"))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        final JsonObject secondPage = parseJsonObject(response);
+        assertThat(secondPage.getJsonArray("items"))
+                .extracting(item -> item.asJsonObject().getString("uuid"))
+                .containsExactly(oldestBomUuid.toString());
+        assertThat(secondPage.containsKey("next_page_token")).isFalse();
+        assertThatJson(secondPage.getJsonObject("total").toString()).isEqualTo(/* language=JSON */ """
+                {
+                  "count": 3,
+                  "type": "EXACT"
+                }
+                """);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnEmptyListWhenProjectHasNoBoms() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
+                {
+                  "items": [],
+                  "total": {
+                    "count": 0,
+                    "type": "EXACT"
+                  }
+                }
+                """);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnNotFoundWhenProjectDoesNotExist() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(UUID.randomUUID()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnForbiddenWithoutProjectAccess() {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        persistBomWithoutMetadata(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6");
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnForbiddenWithoutPermission() {
+        initializeWithPermissions();
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(UUID.randomUUID()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(403);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnRequestedBom() throws Exception {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final byte[] expectedBomBytes = "older retained BOM".getBytes(StandardCharsets.UTF_8);
+        final FileMetadata expectedFileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///project-bom-older.json")
+                .setMediaType("application/vnd.cyclonedx+json")
+                .setSha256Digest("older")
+                .build();
+
+        final UUID olderBomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", expectedFileMetadata.toByteArray());
+
+        // A newer retained BOM must not be returned instead of the requested one.
+        persistBom(
+                project,
+                Instant.parse("2026-01-02T00:00:00Z"),
+                "1.6",
+                originalBomFileMetadata("newer", "application/vnd.cyclonedx+json"));
+
+        doReturn(new ByteArrayInputStream(expectedBomBytes))
+                .when(FILE_STORAGE_MOCK)
+                .get(expectedFileMetadata);
+
+        final Response response = jersey.target(
+                        "/projects/%s/boms/%s/content".formatted(project.getUuid(), olderBomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getMediaType().toString()).isEqualTo("application/vnd.cyclonedx+json");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment; filename=\"bom.json\"");
+        assertThat(response.readEntity(byte[].class)).containsExactly(expectedBomBytes);
+
+        verify(FILE_STORAGE_MOCK).get(expectedFileMetadata);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnXmlBom() throws Exception {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final byte[] expectedBomBytes = "<bom>retained XML BOM</bom>".getBytes(StandardCharsets.UTF_8);
+        final FileMetadata fileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///project-bom.xml")
+                .setMediaType("application/vnd.cyclonedx+xml")
+                .setSha256Digest("xml")
+                .build();
+
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", fileMetadata.toByteArray());
+
+        doReturn(new ByteArrayInputStream(expectedBomBytes))
+                .when(FILE_STORAGE_MOCK)
+                .get(fileMetadata);
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getMediaType().toString()).isEqualTo("application/vnd.cyclonedx+xml");
+        assertThat(response.getHeaderString("Content-Disposition")).isEqualTo("attachment; filename=\"bom.xml\"");
+        assertThat(response.readEntity(byte[].class)).containsExactly(expectedBomBytes);
+
+        verify(FILE_STORAGE_MOCK).get(fileMetadata);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnNotFoundWhenMetadataIsAbsent() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final UUID bomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6");
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnNotFoundWhenFileIsMissing() throws Exception {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final FileMetadata fileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///missing-project-bom.json")
+                .setMediaType("application/vnd.cyclonedx+json")
+                .setSha256Digest("missing")
+                .build();
+
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", fileMetadata.toByteArray());
+
+        doThrow(new NoSuchFileException(fileMetadata.getLocation()))
+                .when(FILE_STORAGE_MOCK)
+                .get(fileMetadata);
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+
+        verify(FILE_STORAGE_MOCK).get(fileMetadata);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnNotFoundWhenBomBelongsToOtherProject() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final Project otherProject = qm.createProject("Acme Other", null, "1.0", null, null, null, null, false);
+        final UUID otherProjectBomUuid = persistBom(
+                otherProject,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                "1.6",
+                originalBomFileMetadata("other", "application/vnd.cyclonedx+json"));
+
+        final Response response = jersey.target(
+                        "/projects/%s/boms/%s/content".formatted(project.getUuid(), otherProjectBomUuid))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnNotFoundWhenBomDoesNotExist() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final Response response = jersey.target(
+                        "/projects/%s/boms/%s/content".formatted(project.getUuid(), UUID.randomUUID()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnNotFoundWhenProjectDoesNotExist() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Response response = jersey.target(
+                        "/projects/%s/boms/%s/content".formatted(UUID.randomUUID(), UUID.randomUUID()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(404);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnForbiddenWithoutProjectAccess() {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final UUID bomUuid = persistBom(
+                project,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                "1.6",
+                originalBomFileMetadata("retained", "application/vnd.cyclonedx+json"));
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(403);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnForbiddenWithoutPermission() {
+        initializeWithPermissions();
+
+        final Response response = jersey.target(
+                        "/projects/%s/boms/%s/content".formatted(UUID.randomUUID(), UUID.randomUUID()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(403);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnServerErrorWhenMetadataIsMalformed() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", new byte[] {(byte) 0x80});
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(500);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnServerErrorWhenStorageFails() throws Exception {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final FileMetadata fileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///unavailable-project-bom.json")
+                .setMediaType("application/vnd.cyclonedx+json")
+                .setSha256Digest("unavailable")
+                .build();
+
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", fileMetadata.toByteArray());
+
+        doThrow(new IOException("Storage unavailable")).when(FILE_STORAGE_MOCK).get(fileMetadata);
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(500);
+
+        verify(FILE_STORAGE_MOCK).get(fileMetadata);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnBomsOfAccessibleProjectWhenPortfolioAccessControlIsEnabled() {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        project.addAccessTeam(team);
+        qm.persist(project);
+
+        final UUID olderBomUuid = persistBom(
+                project,
+                Instant.parse("2026-01-01T00:00:00Z"),
+                "1.6",
+                originalBomFileMetadata("older", "application/vnd.cyclonedx+json"));
+        final UUID newerBomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-02T00:00:00Z"), "1.6");
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        final JsonObject responseJson = parseJsonObject(response);
+        assertThat(responseJson.getJsonArray("items"))
+                .extracting(item -> item.asJsonObject().getString("uuid"))
+                .containsExactly(newerBomUuid.toString(), olderBomUuid.toString());
+        // The total is counted by the same query that applies the project ACL condition,
+        // so it must include the BOMs of a project the principal has access to.
+        assertThatJson(responseJson.getJsonObject("total").toString()).isEqualTo(/* language=JSON */ """
+                {
+                  "count": 2,
+                  "type": "EXACT"
+                }
+                """);
+
+        verifyNoInteractions(FILE_STORAGE_MOCK);
+    }
+
+    @Test
+    void listProjectBomsShouldReturnBomsWhenPrincipalBypassesPortfolioAccessControl() {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO, Permissions.PORTFOLIO_ACCESS_CONTROL_BYPASS);
+
+        // The principal's team is intentionally not granted access to the project.
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        final UUID bomUuid = persistBomWithoutMetadata(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6");
+
+        final Response response = jersey.target("/projects/%s/boms".formatted(project.getUuid()))
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        final JsonObject responseJson = parseJsonObject(response);
+        assertThat(responseJson.getJsonArray("items"))
+                .extracting(item -> item.asJsonObject().getString("uuid"))
+                .containsExactly(bomUuid.toString());
+        assertThatJson(responseJson.getJsonObject("total").toString()).isEqualTo(/* language=JSON */ """
+                {
+                  "count": 1,
+                  "type": "EXACT"
+                }
+                """);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnBomOfAccessibleProjectWhenPortfolioAccessControlIsEnabled() throws Exception {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+        project.addAccessTeam(team);
+        qm.persist(project);
+
+        final byte[] expectedBomBytes = "accessible retained BOM".getBytes(StandardCharsets.UTF_8);
+        final FileMetadata fileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///accessible-project-bom.json")
+                .setMediaType("application/vnd.cyclonedx+json")
+                .setSha256Digest("accessible")
+                .build();
+
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", fileMetadata.toByteArray());
+
+        doReturn(new ByteArrayInputStream(expectedBomBytes))
+                .when(FILE_STORAGE_MOCK)
+                .get(fileMetadata);
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.readEntity(byte[].class)).containsExactly(expectedBomBytes);
+
+        verify(FILE_STORAGE_MOCK).get(fileMetadata);
+    }
+
+    @Test
+    void getProjectBomContentShouldReturnBomWhenPrincipalBypassesPortfolioAccessControl() throws Exception {
+        enablePortfolioAccessControl();
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO, Permissions.PORTFOLIO_ACCESS_CONTROL_BYPASS);
+
+        // The principal's team is intentionally not granted access to the project.
+        final Project project = qm.createProject("Acme Application", null, "1.0", null, null, null, null, false);
+
+        final byte[] expectedBomBytes = "bypassed retained BOM".getBytes(StandardCharsets.UTF_8);
+        final FileMetadata fileMetadata = FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///bypassed-project-bom.json")
+                .setMediaType("application/vnd.cyclonedx+json")
+                .setSha256Digest("bypassed")
+                .build();
+
+        final UUID bomUuid =
+                persistBom(project, Instant.parse("2026-01-01T00:00:00Z"), "1.6", fileMetadata.toByteArray());
+
+        doReturn(new ByteArrayInputStream(expectedBomBytes))
+                .when(FILE_STORAGE_MOCK)
+                .get(fileMetadata);
+
+        final Response response = jersey.target("/projects/%s/boms/%s/content".formatted(project.getUuid(), bomUuid))
+                .request()
+                .property(DISABLE_OPENAPI_VALIDATION, "true")
+                .header(X_API_KEY, apiKey)
+                .get();
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.readEntity(byte[].class)).containsExactly(expectedBomBytes);
+
+        verify(FILE_STORAGE_MOCK).get(fileMetadata);
+    }
+
+    private static byte[] originalBomFileMetadata(final String name, final String mediaType) {
+        return FileMetadata.newBuilder()
+                .setProviderName("test")
+                .setLocation("test:///%s".formatted(name))
+                .setMediaType(mediaType)
+                .setSha256Digest(name)
+                .build()
+                .toByteArray();
+    }
+
+    private UUID persistBom(
             final Project project,
             final Instant importedAt,
             final String specVersion,
             final byte[] originalFileMetadata) {
-        useJdbiHandle(handle -> handle.createUpdate(/* language=SQL */ """
+        return withJdbiHandle(handle -> handle.createQuery(/* language=SQL */ """
                         INSERT INTO "BOM" (
                           "PROJECT_ID", "UUID", "BOM_FORMAT", "SPEC_VERSION", "BOM_VERSION", "IMPORTED", "ORIGINAL_FILE_METADATA"
                         )
                         VALUES (:projectId, GEN_RANDOM_UUID(), 'CycloneDX', :specVersion, 1, :imported, :originalFileMetadata)
+                        RETURNING "UUID"
                         """)
                 .bind("projectId", project.getId())
                 .bind("specVersion", specVersion)
                 .bind("imported", Date.from(importedAt))
                 .bind("originalFileMetadata", originalFileMetadata)
-                .execute());
+                .mapTo(UUID.class)
+                .one());
     }
 
-    private void persistBomWithoutMetadata(final Project project, final Instant importedAt, final String specVersion) {
-        persistBom(project, importedAt, specVersion, null);
+    private UUID persistBomWithoutMetadata(final Project project, final Instant importedAt, final String specVersion) {
+        return persistBom(project, importedAt, specVersion, null);
     }
 }

@@ -28,6 +28,8 @@ import org.dependencytrack.api.v2.model.CloneProjectRequest;
 import org.dependencytrack.api.v2.model.CloneProjectResponse;
 import org.dependencytrack.api.v2.model.GetProjectDependencyGraphResponse;
 import org.dependencytrack.api.v2.model.GetProjectDependencyGraphResponseNode;
+import org.dependencytrack.api.v2.model.ListProjectBomsResponse;
+import org.dependencytrack.api.v2.model.ListProjectBomsResponseItem;
 import org.dependencytrack.api.v2.model.ListProjectComponentsResponse;
 import org.dependencytrack.api.v2.model.ListProjectComponentsResponseItem;
 import org.dependencytrack.api.v2.model.ListProjectsResponse;
@@ -115,13 +117,49 @@ public class ProjectsResource extends AbstractApiResource implements ProjectsApi
             return metadata;
         });
 
-        final FileMetadata fileMetadata;
-        try {
-            fileMetadata = FileMetadata.parseFrom(serializedFileMetadata);
-        } catch (InvalidProtocolBufferException e) {
-            throw new IllegalStateException(
-                    "Failed to parse original BOM file metadata for project %s".formatted(projectUuid), e);
-        }
+        return createOriginalBomContentResponse(projectUuid, serializedFileMetadata);
+    }
+
+    @Override
+    @PermissionRequired(Permissions.Constants.VIEW_PORTFOLIO)
+    public Response getProjectBomContent(final UUID uuid, final UUID bomUuid) {
+        final byte[] serializedFileMetadata = inJdbiTransaction(getAlpineRequest(), handle -> {
+            requireProjectAccess(handle, uuid);
+
+            final byte[] metadata = handle.attach(BomDao.class).getProjectBomOriginalFileMetadata(uuid, bomUuid);
+            if (metadata == null) {
+                throw new NotFoundException();
+            }
+
+            return metadata;
+        });
+
+        return createOriginalBomContentResponse(uuid, serializedFileMetadata);
+    }
+
+    @Override
+    @PermissionRequired(Permissions.Constants.VIEW_PORTFOLIO)
+    public Response listProjectBoms(final UUID uuid, final Integer limit, final String pageToken) {
+        final Page<BomDao.ProjectBomRow> bomsPage = inJdbiTransaction(getAlpineRequest(), handle -> {
+            requireProjectAccess(handle, uuid);
+
+            return handle.attach(BomDao.class).listProjectBoms(uuid, limit, pageToken);
+        });
+
+        final List<ListProjectBomsResponseItem> responseItems = bomsPage.items().stream()
+                .map(row -> mapListProjectBomsResponseItem(uuid, row))
+                .toList();
+
+        return Response.ok(ListProjectBomsResponse.builder()
+                        .items(responseItems)
+                        .nextPageToken(bomsPage.nextPageToken())
+                        .total(convertTotalCount(bomsPage.totalCount()))
+                        .build())
+                .build();
+    }
+
+    private Response createOriginalBomContentResponse(final UUID projectUuid, final byte[] serializedFileMetadata) {
+        final FileMetadata fileMetadata = parseOriginalFileMetadata(projectUuid, serializedFileMetadata);
 
         final InputStream inputStream;
         try {
@@ -142,6 +180,35 @@ public class ProjectsResource extends AbstractApiResource implements ProjectsApi
         return Response.ok(inputStream, fileMetadata.getMediaType())
                 .header(CONTENT_DISPOSITION, "attachment; filename=\"%s\"".formatted(fileName))
                 .build();
+    }
+
+    private static ListProjectBomsResponseItem mapListProjectBomsResponseItem(
+            final UUID projectUuid, final BomDao.ProjectBomRow row) {
+        final byte[] serializedFileMetadata = row.originalFileMetadata();
+
+        return ListProjectBomsResponseItem.builder()
+                .uuid(row.uuid())
+                .importedAt(row.imported().toEpochMilli())
+                .bomFormat(row.bomFormat())
+                .specVersion(row.specVersion())
+                .serialNumber(row.serialNumber())
+                .bomVersion(row.bomVersion())
+                .contentAvailable(serializedFileMetadata != null)
+                .mediaType(
+                        serializedFileMetadata != null
+                                ? parseOriginalFileMetadata(projectUuid, serializedFileMetadata)
+                                        .getMediaType()
+                                : null)
+                .build();
+    }
+
+    private static FileMetadata parseOriginalFileMetadata(final UUID projectUuid, final byte[] serializedFileMetadata) {
+        try {
+            return FileMetadata.parseFrom(serializedFileMetadata);
+        } catch (InvalidProtocolBufferException e) {
+            throw new IllegalStateException(
+                    "Failed to parse original BOM file metadata for project %s".formatted(projectUuid), e);
+        }
     }
 
     @Override

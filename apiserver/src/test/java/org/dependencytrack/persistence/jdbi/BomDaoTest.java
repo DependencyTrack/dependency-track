@@ -18,9 +18,16 @@
  */
 package org.dependencytrack.persistence.jdbi;
 
+import alpine.model.ManagedUser;
+import alpine.model.auth.UserPrincipal;
+import alpine.model.auth.UserType;
+import alpine.resources.AlpineRequest;
 import org.dependencytrack.PersistenceCapableTest;
+import org.dependencytrack.common.pagination.Page;
+import org.dependencytrack.common.pagination.Page.TotalCount;
 import org.dependencytrack.filestorage.proto.v1.FileMetadata;
 import org.dependencytrack.model.Project;
+import org.dependencytrack.persistence.jdbi.BomDao.ProjectBomRow;
 import org.dependencytrack.persistence.jdbi.ProjectDao.OriginalBomFileMetadataRow;
 import org.jdbi.v3.core.Handle;
 import org.jspecify.annotations.Nullable;
@@ -29,11 +36,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.openJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 
 public class BomDaoTest extends PersistenceCapableTest {
 
@@ -111,6 +122,189 @@ public class BomDaoTest extends PersistenceCapableTest {
         assertThat(dao.clearOlderOriginalFileMetadata(boundary)).isEmpty();
     }
 
+    @Test
+    void listProjectBomsShouldReturnBomsOfProjectNewestFirst() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Project otherProject = qm.createProject("acme-other", null, "1.0", null, null, null, null, false);
+        final Instant importedAt = Instant.parse("2026-01-01T12:00:00.000Z");
+
+        final long oldest = persistBomImportedAt(project, null, importedAt.minusSeconds(120));
+        final long newest = persistBomImportedAt(project, null, importedAt);
+        final long middle = persistBomImportedAt(project, null, importedAt.minusSeconds(60));
+        persistBomImportedAt(otherProject, null, importedAt.plusSeconds(60));
+
+        final Page<ProjectBomRow> page = listProjectBoms(project.getUuid(), 10, null);
+
+        assertThat(page.items()).extracting(ProjectBomRow::id).containsExactly(newest, middle, oldest);
+        assertThat(page.nextPageToken()).isNull();
+        assertThat(page.totalCount()).isEqualTo(new TotalCount(3, TotalCount.Type.EXACT));
+    }
+
+    @Test
+    void listProjectBomsShouldOrderBomsImportedAtSameTimeByOrderOfImport() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Instant importedAt = Instant.parse("2026-01-01T12:00:00.000Z");
+
+        final long first = persistBomImportedAt(project, null, importedAt);
+        final long second = persistBomImportedAt(project, null, importedAt);
+        final long third = persistBomImportedAt(project, null, importedAt);
+
+        final Page<ProjectBomRow> page = listProjectBoms(project.getUuid(), 10, null);
+
+        assertThat(page.items()).extracting(ProjectBomRow::id).containsExactly(third, second, first);
+    }
+
+    @Test
+    void listProjectBomsShouldPaginateAcrossBomsImportedAtSameTime() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Instant importedAt = Instant.parse("2026-01-01T12:00:00.000Z");
+
+        final long a = persistBomImportedAt(project, null, importedAt.minusSeconds(60));
+        final long b = persistBomImportedAt(project, null, importedAt);
+        final long c = persistBomImportedAt(project, null, importedAt);
+        final long d = persistBomImportedAt(project, null, importedAt);
+        final long e = persistBomImportedAt(project, null, importedAt.plusSeconds(60));
+
+        // With a limit of 2, the first page ends between d and c, and the second page
+        // ends between c and b, i.e. both page boundaries fall within the same import timestamp.
+        final var pages = new ArrayList<Page<ProjectBomRow>>();
+        @Nullable String pageToken = null;
+        do {
+            final Page<ProjectBomRow> page = listProjectBoms(project.getUuid(), 2, pageToken);
+            pages.add(page);
+            pageToken = page.nextPageToken();
+        } while (pageToken != null && pages.size() < 10);
+
+        assertThat(pages).hasSize(3);
+        assertThat(pages.stream()
+                        .flatMap(page -> page.items().stream())
+                        .map(ProjectBomRow::id)
+                        .toList())
+                .containsExactly(e, d, c, b, a);
+        assertThat(pages).extracting(page -> page.totalCount()).containsOnly(new TotalCount(5, TotalCount.Type.EXACT));
+    }
+
+    @Test
+    void listProjectBomsShouldMapBomFieldsAndOnlyIncludeRetainedFileMetadata() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Instant importedAt = Instant.parse("2026-01-01T12:00:00.000Z");
+
+        final long retained = persistBomImportedAt(project, fileMetadata("retained"), importedAt.minusSeconds(60));
+        final long notRetained = persistBomImportedAt(project, null, importedAt);
+
+        final Page<ProjectBomRow> page = listProjectBoms(project.getUuid(), 10, null);
+
+        assertThat(page.items())
+                .satisfiesExactly(
+                        row -> {
+                            assertThat(row.id()).isEqualTo(notRetained);
+                            assertThat(row.uuid()).isEqualTo(getBomUuid(notRetained));
+                            assertThat(row.imported()).isEqualTo(importedAt);
+                            assertThat(row.originalFileMetadata()).isNull();
+                        },
+                        row -> {
+                            assertThat(row.id()).isEqualTo(retained);
+                            assertThat(row.uuid()).isEqualTo(getBomUuid(retained));
+                            assertThat(row.imported()).isEqualTo(importedAt.minusSeconds(60));
+                            assertThat(row.bomFormat()).isEqualTo("CycloneDX");
+                            assertThat(row.specVersion()).isEqualTo("1.6");
+                            assertThat(row.serialNumber()).isNull();
+                            assertThat(row.bomVersion()).isEqualTo(1);
+                            assertThat(row.originalFileMetadata())
+                                    .isEqualTo(fileMetadata("retained").toByteArray());
+                        });
+    }
+
+    @Test
+    void listProjectBomsShouldReturnEmptyPageWhenProjectHasNoBoms() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Project otherProject = qm.createProject("acme-other", null, "1.0", null, null, null, null, false);
+        persistBom(otherProject, fileMetadata("other-project"));
+
+        final Page<ProjectBomRow> page = listProjectBoms(project.getUuid(), 10, null);
+
+        assertThat(page.items()).isEmpty();
+        assertThat(page.nextPageToken()).isNull();
+        assertThat(page.totalCount()).isEqualTo(new TotalCount(0, TotalCount.Type.EXACT));
+
+        assertThat(listProjectBoms(UUID.randomUUID(), 10, null).items()).isEmpty();
+    }
+
+    @Test
+    void listProjectBomsShouldReturnNothingWhenPrincipalHasNoProjectAccess() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        persistBom(project, fileMetadata("retained"));
+        persistBom(project, null);
+
+        // Without an API request, the project ACL condition is TRUE and the BOMs are visible.
+        assertThat(listProjectBoms(project.getUuid(), 10, null).items()).hasSize(2);
+
+        final ManagedUser user = qm.createManagedUser("username", "passwordHash");
+        final var request = new AlpineRequest(
+                /* principal */ new UserPrincipal(
+                        user.getId(), user.getUsername(), UserType.MANAGED, List.of(), Set.of()),
+                /* pagination */ null,
+                /* filter */ null,
+                /* orderBy */ null,
+                /* orderDirection */ null,
+                /* portfolioAccessControlEnabled */ true);
+
+        final Page<ProjectBomRow> page = withJdbiHandle(
+                request, handle -> handle.attach(BomDao.class).listProjectBoms(project.getUuid(), 10, null));
+
+        assertThat(page.items()).isEmpty();
+        assertThat(page.totalCount()).isEqualTo(new TotalCount(0, TotalCount.Type.EXACT));
+    }
+
+    @Test
+    void getProjectBomOriginalFileMetadataShouldReturnMetadataOfRetainedBom() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final long retained = persistBom(project, fileMetadata("retained"));
+        persistBom(project, fileMetadata("newer"));
+
+        assertThat(dao.getProjectBomOriginalFileMetadata(project.getUuid(), getBomUuid(retained)))
+                .isEqualTo(fileMetadata("retained").toByteArray());
+    }
+
+    @Test
+    void getProjectBomOriginalFileMetadataShouldReturnNullWhenNotRetained() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final long notRetained = persistBom(project, null);
+
+        assertThat(dao.getProjectBomOriginalFileMetadata(project.getUuid(), getBomUuid(notRetained)))
+                .isNull();
+    }
+
+    @Test
+    void getProjectBomOriginalFileMetadataShouldReturnNullForBomOfOtherProject() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        final Project otherProject = qm.createProject("acme-other", null, "1.0", null, null, null, null, false);
+        final UUID otherProjectBomUuid = getBomUuid(persistBom(otherProject, fileMetadata("other-project")));
+
+        assertThat(dao.getProjectBomOriginalFileMetadata(project.getUuid(), otherProjectBomUuid))
+                .isNull();
+        assertThat(dao.getProjectBomOriginalFileMetadata(otherProject.getUuid(), otherProjectBomUuid))
+                .isEqualTo(fileMetadata("other-project").toByteArray());
+    }
+
+    @Test
+    void getProjectBomOriginalFileMetadataShouldReturnNullForUnknownBom() {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+        persistBom(project, fileMetadata("retained"));
+
+        assertThat(dao.getProjectBomOriginalFileMetadata(project.getUuid(), UUID.randomUUID()))
+                .isNull();
+    }
+
+    /// Lists BOMs in system context, i.e. without a principal, where the project ACL condition resolves to `TRUE`.
+    ///
+    /// Uses `JdbiFactory.withJdbiHandle` rather than the shared handle,
+    /// because only request-aware handles define `apiProjectAclCondition`.
+    private static Page<ProjectBomRow> listProjectBoms(
+            final UUID projectUuid, final int limit, final @Nullable String pageToken) {
+        return withJdbiHandle(handle -> handle.attach(BomDao.class).listProjectBoms(projectUuid, limit, pageToken));
+    }
+
     private long persistBom(final Project project, final @Nullable FileMetadata fileMetadata) {
         return persistBomImportedAt(project, fileMetadata, Instant.now());
     }
@@ -145,6 +339,12 @@ public class BomDaoTest extends PersistenceCapableTest {
         return jdbiHandle.createQuery("""
                         SELECT "ORIGINAL_FILE_METADATA" FROM "BOM" WHERE "ID" = :id
                         """).bind("id", bomId).mapTo(byte[].class).one();
+    }
+
+    private UUID getBomUuid(final long bomId) {
+        return jdbiHandle.createQuery("""
+                        SELECT "UUID" FROM "BOM" WHERE "ID" = :id
+                        """).bind("id", bomId).mapTo(UUID.class).one();
     }
 
     private long countBoms() {

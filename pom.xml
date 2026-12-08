@@ -87,7 +87,7 @@
         <!-- Dependency Versions -->
         <frontend.version>4.14.7</frontend.version>
         <lib.alpine.version>${project.parent.version}</lib.alpine.version>
-        <lib.awaitility.version>4.3.0</lib.awaitility.version>
+        <lib.awaitility.version>4.4.0</lib.awaitility.version>
         <lib.brotli-decoder.version>0.1.2</lib.brotli-decoder.version>
         <lib.checkstyle.version>13.11.0</lib.checkstyle.version>
         <lib.cloud-sql-connector-jdbc-sqlserver.version>1.31.1</lib.cloud-sql-connector-jdbc-sqlserver.version>

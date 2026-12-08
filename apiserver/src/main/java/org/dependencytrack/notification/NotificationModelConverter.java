@@ -296,6 +296,12 @@ public final class NotificationModelConverter {
         if (vuln.getSeverity() != null) {
             builder.setSeverity(vuln.getSeverity().name());
         }
+        if (vuln.getEpssScore() != null) {
+            builder.setEpssScore(vuln.getEpssScore().doubleValue());
+        }
+        if (vuln.getEpssPercentile() != null) {
+            builder.setEpssPercentile(vuln.getEpssPercentile().doubleValue());
+        }
         if (vuln.getCwes() != null && !vuln.getCwes().isEmpty()) {
             vuln.getCwes().stream()
                     .map(cweId -> {

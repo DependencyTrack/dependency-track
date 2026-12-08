@@ -20,6 +20,8 @@ package org.dependencytrack.notification;
 
 import com.google.protobuf.util.JsonFormat;
 import org.dependencytrack.PersistenceCapableTest;
+import org.dependencytrack.epss.Epss;
+import org.dependencytrack.epss.EpssDao;
 import org.dependencytrack.kevdatasource.api.KevAssertion;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Component;
@@ -182,6 +184,8 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                             Set.of(new VulnerabilityKey("GHSA-100", Vulnerability.Source.GITHUB)));
             handle.attach(KevDao.class)
                     .upsertBatch("cisa", List.of(new KevAssertion("NVD", "CVE-100", null, null, null, null, null)));
+            handle.attach(EpssDao.class)
+                    .createOrUpdateAll(List.of(new Epss("CVE-100", new BigDecimal("0.5"), new BigDecimal("0.9"))));
         });
 
         qm.addVulnerability(vulnA, component, "internal");
@@ -275,11 +279,72 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                                     "cvssV2Vector": "(AV:N/AC:M/Au:S/C:P/I:P/A:P)",
                                     "cvssV3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
                                     "owaspRRVector": "(SL:5/M:5/O:2/S:9/ED:4/EE:2/A:7/ID:2/LC:2/LI:2/LAV:7/LAC:9/FD:3/RD:5/NC:0/PV:7)",
-                                    "isKev": true
+                                    "isKev": true,
+                                    "epssScore": 0.5,
+                                    "epssPercentile": 0.9
                                   },
                                   "analyzerIdentity": "internal"
                                 }
                                 """));
+    }
+
+    @Test
+    void shouldResolveEpssThroughAliasForNewVulnerabilities() {
+        final var project = new Project();
+        project.setName("projectName");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("componentName");
+        qm.persist(component);
+
+        final var vulnWithAliasedEpss = new Vulnerability();
+        vulnWithAliasedEpss.setVulnId("GHSA-300");
+        vulnWithAliasedEpss.setSource(Vulnerability.Source.GITHUB);
+        qm.persist(vulnWithAliasedEpss);
+
+        final var vulnWithoutEpss = new Vulnerability();
+        vulnWithoutEpss.setVulnId("CVE-400");
+        vulnWithoutEpss.setSource(Vulnerability.Source.NVD);
+        qm.persist(vulnWithoutEpss);
+
+        useJdbiTransaction(handle -> {
+            new VulnerabilityAliasDao(handle)
+                    .syncAssertions(
+                            "TEST",
+                            new VulnerabilityKey("GHSA-300", Vulnerability.Source.GITHUB),
+                            Set.of(new VulnerabilityKey("CVE-300", Vulnerability.Source.NVD)));
+            handle.attach(EpssDao.class)
+                    .createOrUpdateAll(List.of(new Epss("CVE-300", new BigDecimal("0.7"), new BigDecimal("0.95"))));
+        });
+
+        qm.addVulnerability(vulnWithAliasedEpss, component, "internal");
+        qm.addVulnerability(vulnWithoutEpss, component, "internal");
+
+        final List<NewVulnerabilitySubject> subjects =
+                withJdbiHandle(handle -> handle.attach(NotificationSubjectDao.class)
+                        .getForNewVulnerabilities(
+                                List.of(component.getId(), component.getId()),
+                                List.of(vulnWithAliasedEpss.getId(), vulnWithoutEpss.getId()),
+                                false));
+
+        assertThat(subjects)
+                .satisfiesExactlyInAnyOrder(
+                        subject -> {
+                            assertThat(subject.getVulnerability().getVulnId()).isEqualTo("GHSA-300");
+                            assertThat(subject.getVulnerability().getEpssScore())
+                                    .isEqualTo(0.7);
+                            assertThat(subject.getVulnerability().getEpssPercentile())
+                                    .isEqualTo(0.95);
+                        },
+                        subject -> {
+                            assertThat(subject.getVulnerability().getVulnId()).isEqualTo("CVE-400");
+                            assertThat(subject.getVulnerability().hasEpssScore())
+                                    .isFalse();
+                            assertThat(subject.getVulnerability().hasEpssPercentile())
+                                    .isFalse();
+                        });
     }
 
     @Test
@@ -443,6 +508,8 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
 
             handle.attach(KevDao.class)
                     .upsertBatch("cisa", List.of(new KevAssertion("NVD", "CVE-100", null, null, null, null, null)));
+            handle.attach(EpssDao.class)
+                    .createOrUpdateAll(List.of(new Epss("CVE-100", new BigDecimal("0.5"), new BigDecimal("0.9"))));
         });
 
         qm.addVulnerability(vulnA, component, "internal");
@@ -520,7 +587,9 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                               "aliases": [
                                 {"vulnId": "GHSA-100", "source": "GITHUB"}
                               ],
-                              "isKev": true
+                              "isKev": true,
+                              "epssScore": 0.5,
+                              "epssPercentile": 0.9
                             }
                           ]
                         }
@@ -676,6 +745,8 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
 
             handle.attach(KevDao.class)
                     .upsertBatch("cisa", List.of(new KevAssertion("NVD", "CVE-100", null, null, null, null, null)));
+            handle.attach(EpssDao.class)
+                    .createOrUpdateAll(List.of(new Epss("CVE-100", new BigDecimal("0.5"), new BigDecimal("0.9"))));
         });
 
         qm.addVulnerability(vulnA, component, "internal");
@@ -755,7 +826,9 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                                          "cvssV2Vector": "(AV:N/AC:M/Au:S/C:P/I:P/A:P)",
                                          "cvssV3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
                                          "owaspRRVector": "(SL:5/M:5/O:2/S:9/ED:4/EE:2/A:7/ID:2/LC:2/LI:2/LAV:7/LAC:9/FD:3/RD:5/NC:0/PV:7)",
-                                         "isKev": true
+                                         "isKev": true,
+                                         "epssScore": 0.5,
+                                         "epssPercentile": 0.9
                                      },
                                      "analysis": {
                                          "component": {
@@ -815,7 +888,9 @@ public class NotificationSubjectDaoTest extends PersistenceCapableTest {
                                          "cvssV2Vector": "(AV:N/AC:M/Au:S/C:P/I:P/A:P)",
                                          "cvssV3Vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H",
                                          "owaspRRVector": "(SL:5/M:5/O:2/S:9/ED:4/EE:2/A:7/ID:2/LC:2/LI:2/LAV:7/LAC:9/FD:3/RD:5/NC:0/PV:7)",
-                                         "isKev": true
+                                         "isKev": true,
+                                         "epssScore": 0.5,
+                                         "epssPercentile": 0.9
                                          },
                                          "state": "NOT_AFFECTED",
                                          "suppressed": false

@@ -26,16 +26,21 @@ import org.dependencytrack.dex.engine.api.DexEngine;
 import org.dependencytrack.filestorage.api.FileStorage;
 import org.dependencytrack.filestorage.memory.MemoryFileStorage;
 import org.dependencytrack.filestorage.proto.v1.FileMetadata;
+import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Classifier;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.ComponentOccurrence;
 import org.dependencytrack.model.ComponentProperty;
 import org.dependencytrack.model.License;
 import org.dependencytrack.model.Project;
+import org.dependencytrack.model.Scope;
+import org.dependencytrack.model.Severity;
+import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.notification.NotificationScope;
 import org.dependencytrack.notification.proto.v1.BomProcessingFailedSubject;
 import org.dependencytrack.notification.proto.v1.Notification;
 import org.dependencytrack.persistence.DatabaseSeedingInitTask;
+import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.jdbi.ProjectDao;
 import org.dependencytrack.persistence.jdbi.command.CloneProjectCommand;
 import org.dependencytrack.pkgmetadata.PackageArtifactMetadata;
@@ -46,6 +51,8 @@ import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
 import org.jdbi.v3.core.mapper.reflect.ConstructorMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -595,6 +602,98 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         assertThat(getPmfStatistics().getNumberOfObjectUpdates() - objectUpdatesBefore)
                 .as("re-import of an unchanged BOM must not update components")
                 .isEqualTo(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldPreserveComponentAndAuditWhenRequiredScopeChanges(final boolean initiallyRequired) throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final String bom = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "components": [
+                    {
+                      "bom-ref": "a",
+                      "type": "library",
+                      "name": "acme-lib",
+                      "version": "1.0.0",
+                      "purl": "pkg:maven/com.acme/acme-lib@1.0.0"%s
+                    }
+                  ]
+                }
+                """;
+
+        final String explicitScope = ", \"scope\": \"required\"";
+        final byte[] initialBom =
+                bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
+
+        final List<Component> components = qm.getAllComponents(project);
+        assertThat(components).hasSize(1);
+        final Component component = components.getFirst();
+        assertThat(component.getScope()).isEqualTo(initiallyRequired ? Scope.REQUIRED : null);
+        final UUID componentUuid = component.getUuid();
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("INT-001");
+        vuln.setSource(Vulnerability.Source.INTERNAL);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "internal");
+
+        final long analysisId = qm.makeAnalysis(new MakeAnalysisCommand(component, vuln)
+                .withState(AnalysisState.NOT_AFFECTED)
+                .withSuppress(true)
+                .withCommenter("Jane Doe")
+                .withComment("Historical audit comment"));
+
+        final List<String> auditBefore = getAuditRows(analysisId);
+        assertThat(auditBefore).hasSizeGreaterThan(1);
+        assertThat(auditBefore).anyMatch(row -> row.contains("Historical audit comment"));
+
+        truncateNotificationOutbox();
+        final byte[] reimportBom =
+                bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
+
+        final List<UUID> componentUuids = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT "UUID" FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(UUID.class)
+                .list());
+        assertThat(componentUuids).containsExactly(componentUuid);
+        final String persistedScope = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT COALESCE("SCOPE", 'NULL') FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(String.class)
+                .one());
+        assertThat(persistedScope).isEqualTo(initiallyRequired ? "NULL" : "REQUIRED");
+        assertThat(getAuditRows(analysisId)).containsExactlyElementsOf(auditBefore);
+    }
+
+    private static List<String> getAuditRows(final long analysisId) {
+        return withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT to_jsonb(a)::text AS row
+                          FROM "ANALYSIS" a WHERE a."ID" = :analysisId
+                        UNION ALL
+                        SELECT to_jsonb(c)::text AS row
+                          FROM "ANALYSISCOMMENT" c WHERE c."ANALYSIS_ID" = :analysisId
+                        ORDER BY row
+                        """)
+                .bind("analysisId", analysisId)
+                .mapTo(String.class)
+                .list());
     }
 
     @Test

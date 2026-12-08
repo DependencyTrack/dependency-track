@@ -34,6 +34,8 @@ import org.glassfish.hk2.utilities.binding.AbstractBinder;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Response;
@@ -475,6 +477,82 @@ class ConfigPropertyResourceTest extends ResourceTest {
         assertThat(response.getStatus()).isEqualTo(400);
         assertThat(getPlainTextBody(response))
                 .isEqualTo("Value must be any of: ENABLED, DISABLED, ENABLED_FOR_TAGS, DISABLED_FOR_TAGS");
+    }
+
+    @Test
+    void shouldUpdateBomRetentionPolicy() {
+        initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION_UPDATE);
+
+        createConfigPropertyWithDefaultValue(ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_POLICY);
+
+        final Response response = jersey.target(V1_CONFIG_PROPERTY)
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(Entity.json(/* language=JSON */ """
+                        {
+                          "groupName": "artifact",
+                          "propertyName": "bom.original.retention.policy",
+                          "propertyValue": "AGE_BASED"
+                        }
+                        """));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
+                {
+                  "groupName": "artifact",
+                  "propertyName": "bom.original.retention.policy",
+                  "propertyValue": "AGE_BASED",
+                  "propertyType": "STRING",
+                  "description": "${json-unit.any-string}"
+                }
+                """);
+    }
+
+    @Test
+    void shouldRejectInvalidBomRetentionPolicy() {
+        initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION_UPDATE);
+
+        createConfigPropertyWithDefaultValue(ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_POLICY);
+
+        final Response response = jersey.target(V1_CONFIG_PROPERTY)
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(Entity.json(/* language=JSON */ """
+                        {
+                          "groupName": "artifact",
+                          "propertyName": "bom.original.retention.policy",
+                          "propertyValue": "foo"
+                        }
+                        """));
+
+        assertThat(response.getStatus()).isEqualTo(400);
+        assertThat(getPlainTextBody(response)).isEqualTo("Value must be any of: LATEST_ONLY, AGE_BASED");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"-1, 400", "0, 400", "1, 200", "90, 200", "1825, 200", "1826, 400"})
+    void shouldValidateBomOriginalExpirationDays(final String days, final int expectedStatus) {
+        initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION_UPDATE);
+
+        createConfigPropertyWithDefaultValue(ConfigPropertyConstants.BOM_ORIGINAL_EXPIRATION_DAYS);
+
+        final Response response = jersey.target(V1_CONFIG_PROPERTY)
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(Entity.json(/* language=JSON */ """
+                        {
+                          "groupName": "artifact",
+                          "propertyName": "bom.original.expiration.days",
+                          "propertyValue": "%s"
+                        }
+                        """.formatted(days)));
+
+        assertThat(response.getStatus()).isEqualTo(expectedStatus);
+        if (expectedStatus == 400) {
+            assertThat(getPlainTextBody(response))
+                    .isEqualTo("Expiration days \"bom.original.expiration.days\" must be between 1 and 1825."
+                            + " An invalid value of %s was provided.".formatted(days));
+        }
     }
 
     @Test

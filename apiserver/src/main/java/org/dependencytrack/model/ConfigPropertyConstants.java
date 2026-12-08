@@ -184,6 +184,20 @@ public enum ConfigPropertyConstants {
             PropertyType.BOOLEAN,
             "Flag to enable/disable retention of the latest original BOM document for each project",
             ConfigPropertyAccessMode.READ_WRITE),
+    BOM_ORIGINAL_RETENTION_POLICY(
+            "artifact",
+            "bom.original.retention.policy",
+            BomRetentionPolicy.LATEST_ONLY.name(),
+            PropertyType.STRING,
+            "Retention policy for original BOM documents",
+            ConfigPropertyAccessMode.READ_WRITE),
+    BOM_ORIGINAL_EXPIRATION_DAYS(
+            "artifact",
+            "bom.original.expiration.days",
+            "90",
+            PropertyType.INTEGER,
+            "Number of days (1-1825) after import before a retained original BOM document expires under the AGE_BASED policy",
+            ConfigPropertyAccessMode.READ_WRITE),
     BOM_VALIDATION_MODE(
             "artifact",
             "bom.validation.mode",

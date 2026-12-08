@@ -22,6 +22,7 @@ import alpine.common.util.BooleanUtil;
 import alpine.common.util.UuidUtil;
 import alpine.model.IConfigProperty.PropertyType;
 import org.apache.commons.lang3.StringUtils;
+import org.dependencytrack.model.BomRetentionPolicy;
 import org.dependencytrack.model.BomValidationMode;
 import org.dependencytrack.model.ConfigPropertyAccessMode;
 import org.dependencytrack.model.ConfigPropertyConstants;
@@ -135,6 +136,18 @@ abstract class AbstractConfigPropertyResource extends AbstractApiResource {
                         "Risk score \"" + propertyName + "\" changed to value: " + propertyValue + " by user "
                                 + super.getPrincipal().getName());
             }
+
+            if (ConfigPropertyConstants.BOM_ORIGINAL_EXPIRATION_DAYS
+                            .getPropertyName()
+                            .equals(propertyName)
+                    && (propertyValue < 1 || propertyValue > 1825)) {
+                throw new ClientErrorException(Response.status(Response.Status.BAD_REQUEST)
+                        .entity("Expiration days \"" + propertyName
+                                + "\" must be between 1 and 1825. An invalid value of " + propertyValue
+                                + " was provided.")
+                        .build());
+            }
+
             return String.valueOf(propertyValue);
         }
 
@@ -185,6 +198,24 @@ abstract class AbstractConfigPropertyResource extends AbstractApiResource {
                         Response.status(Response.Status.BAD_REQUEST)
                                 .entity("Value must be any of: %s"
                                         .formatted(Arrays.stream(BomValidationMode.values())
+                                                .map(Enum::name)
+                                                .collect(Collectors.joining(", "))))
+                                .build(),
+                        e);
+            }
+        }
+
+        if (ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_POLICY
+                .getPropertyName()
+                .equals(propertyName)) {
+            try {
+                BomRetentionPolicy.valueOf(StringUtils.defaultString(requestedValue));
+                return requestedValue;
+            } catch (IllegalArgumentException e) {
+                throw new ClientErrorException(
+                        Response.status(Response.Status.BAD_REQUEST)
+                                .entity("Value must be any of: %s"
+                                        .formatted(Arrays.stream(BomRetentionPolicy.values())
                                                 .map(Enum::name)
                                                 .collect(Collectors.joining(", "))))
                                 .build(),

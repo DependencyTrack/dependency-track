@@ -199,4 +199,24 @@ class DefaultOidcAuthenticationCustomizerTest {
 
     }
 
+    @Nested
+    class MergeProfilesTest {
+
+        @Test
+        void shouldPreferLeftCustomValueWhenBothProfilesContainTheSameClaim() {
+            final var customizer = new DefaultOidcAuthenticationCustomizer("username", "groups");
+
+            final var left = new OidcProfile();
+            left.putCustomValue("name", "Jane Doe");
+            final var right = new OidcProfile();
+            right.putCustomValue("name", "Jane D.");
+            right.putCustomValue("locale", "en");
+
+            final OidcProfile profile = customizer.mergeProfiles(left, right);
+            assertThat(profile.getCustomValues())
+                    .containsExactlyInAnyOrderEntriesOf(Map.of("name", "Jane Doe", "locale", "en"));
+        }
+
+    }
+
 }

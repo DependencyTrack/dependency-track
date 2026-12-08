@@ -868,7 +868,7 @@
                 <plugin>
                     <groupId>org.openapitools</groupId>
                     <artifactId>openapi-generator-maven-plugin</artifactId>
-                    <version>7.27.0</version>
+                    <version>7.28.0</version>
                 </plugin>
                 <plugin>
                     <groupId>io.github.ascopes</groupId>

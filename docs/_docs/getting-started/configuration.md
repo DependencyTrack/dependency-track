@@ -354,7 +354,7 @@ alpine.metrics.auth.password=
 alpine.oidc.enabled=false
 
 # Optional
-# Defines the client ID to be used for OpenID Connect.
+# Defines the client ID to be used for OpenID Connect. Required when OpenID Connect is enabled.
 # The client ID should be the same as the one configured for the frontend,
 # and will only be used to validate ID tokens.
 alpine.oidc.client.id=
@@ -368,14 +368,14 @@ alpine.oidc.client.id=
 alpine.oidc.issuer=
 
 # Optional
-# Defines the name of the claim that contains the username in the provider's userinfo endpoint.
+# Defines the name of the claim that contains the username in the ID token or the provider's userinfo endpoint.
 # Common claims are "name", "username", "preferred_username" or "nickname".
 # See also: https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse
 alpine.oidc.username.claim=name
 
 # Optional
 # Specifies if mapped OpenID Connect accounts are automatically created upon successful
-# authentication. When a user logs in with a valid access token but an account has
+# authentication. When a user logs in with a valid ID token but an account has
 # not been previously provisioned, an authentication failure will be returned.
 # This allows admins to control specifically which OpenID Connect users can access the
 # system and which users cannot. When this value is set to true, a local OpenID Connect
@@ -395,7 +395,8 @@ alpine.oidc.user.provisioning=false
 alpine.oidc.team.synchronization=false
 
 # Optional
-# Defines the name of the claim that contains group memberships or role assignments in the provider's userinfo endpoint.
+# Defines the name of the claim that contains group memberships or role assignments
+# in the ID token or the provider's userinfo endpoint.
 # The claim must be an array of strings. Most public identity providers do not support group or role management.
 # When using a customizable / on-demand hosted identity provider, name, content, and inclusion in the userinfo endpoint
 # will most likely need to be configured.

@@ -16,11 +16,16 @@ If configured properly, users will be able to sign in by clicking the _OpenID_ b
 ![Login page with OpenID button](/images/screenshots/oidc-login-page.png)
 
 > **NOTE:** the front-end will *not* display the OIDC login button if the Dependency-Track service is unable to connect to your OIDC server's `.well-known/openid-configuration` endpoint. The server logs can help you identify whether this is an issue with firewall rules, internal TLS certificates, or other errors which may be preventing that communication.
+> Since v4.14.8, the same applies when `alpine.oidc.client.id` is not set.
 
 > Before v4.3.0, Dependency-Track exclusively used the `/userinfo` endpoint of the IdP to get user information.  
 > Since v4.3.0, [ID tokens](https://openid.net/specs/openid-connect-core-1_0.html#IDToken) are validated and evaluated as well. They even take precedence over `/userinfo`,  
 > which means that Dependency-Track will no longer request the `/userinfo` endpoint if all required claims  
-> are present in the ID token's payload already.
+> are present in the ID token's payload already.  
+> Since v4.14.8, Dependency-Track authenticates users based on the ID token alone, and refuses to log in users without one.  
+> It validates the ID token's signature, and checks that its issuer matches `alpine.oidc.issuer` and its audience matches `alpine.oidc.client.id`.  
+> The `/userinfo` endpoint is only requested for claims that are missing from the ID token,  
+> and the login is refused if the `sub` claim of its response differs from the ID token's (see [UserInfo Response](https://openid.net/specs/openid-connect-core-1_0.html#UserInfoResponse)).
 
 ## How OpenID Connect claims are mapped
 
@@ -176,7 +181,7 @@ The following steps demonstrate how to setup OpenID Connect with Keycloak. Most 
     - Web Origins: `https://dependencytrack.example.com`
 
 2.  To be able to synchronize team memberships, create a _protocol mapper_ that includes group memberships as `groups` in
-    the `/userinfo` endpoint:
+    the ID token:
 
    ![Keycloak: Create protocol mapper for groups](/images/screenshots/oidc-keycloak-create-protocol-mapper.png)
 
@@ -189,28 +194,30 @@ The following steps demonstrate how to setup OpenID Connect with Keycloak. Most 
 
     ![Keycloak: Groups](/images/screenshots/oidc-keycloak-groups.png)
 
-4.  Verify that all required claims are present in the `/userinfo` endpoint
+4.  Verify that all required claims are present in the ID token
 
-- Acquire an access token for a user and call `/userinfo` with it
+- Acquire an ID token for a user and decode its payload
 - You can temporarily set _Direct Access Grants Enabled_ to `ON` in the client settings to enable the [Resource Owner Password Credentials Grant](https://tools.ietf.org/html/rfc6749#section-4.3)
 
 ```
-$ ACCESS_TOKEN=$(curl https://auth.example.com/auth/realms/example/protocol/openid-connect/token \
+$ curl https://auth.example.com/auth/realms/example/protocol/openid-connect/token \
     -d "client_id=dependency-track" \
     -d "grant_type=password" \
+    -d "scope=openid" \
     -d "username=demo-user" \
     -d "password=demo-pass" \
-    | jq -r .access_token)
-$ curl https://auth.example.com/auth/realms/example/protocol/openid-connect/userinfo \
-    -H "Authorization: Bearer $ACCESS_TOKEN"
+    | jq -r .id_token \
+    | jq -R 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson'
 ```
 
-- The response should look similar to this:
+- The output should contain the configured claims, similar to this:
 
 ```json
 {
-  "groups": ["DTRACK_USERS"],
+  "iss": "https://auth.example.com/auth/realms/example",
+  "aud": "dependency-track",
   "sub": "290e5d27-25d2-414c-a04c-5d03cd0e1db8",
+  "groups": ["DTRACK_USERS"],
   "email_verified": true,
   "preferred_username": "demo-user",
   "email": "demo@example.com"
@@ -254,7 +261,7 @@ $ curl https://auth.example.com/auth/realms/example/protocol/openid-connect/user
 
    ![OIDC User](/images/screenshots/oidc-user.png)
 
-> Dependency-Track associates every OpenID Connect user with their subject identifier (`sub` claim of the access token) upon first login.
+> Dependency-Track associates every OpenID Connect user with their subject identifier (`sub` claim of the ID token) upon first login.
 > If a user with the same name but a different subject identifier attempts to log in via OIDC, Dependency-Track will refuse to authenticate that user. This is done to prevent account takeovers, as some identity providers allow users to change their usernames. Also, uniqueness of usernames is not always guaranteed, while the uniqueness of subject identifiers is.
 
 ### Example setup with OneLogin

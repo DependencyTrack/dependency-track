@@ -144,8 +144,9 @@ public class UserResource extends AlpineResource {
             @ApiResponse(responseCode = "403", description = "Forbidden")
     })
     @AuthenticationNotRequired
-    public Response validateOidcAccessToken(@Parameter(description = "An OAuth2 access token", required = true)
+    public Response validateOidcAccessToken(@Parameter(description = "An OpenID Connect ID token", required = true)
                                             @FormParam("idToken") final String idToken,
+                                            @Parameter(description = "An OAuth2 access token, used to request claims missing from the ID token")
                                             @FormParam("accessToken") final String accessToken) {
         final OidcAuthenticationService authService = new OidcAuthenticationService(idToken, accessToken);
 

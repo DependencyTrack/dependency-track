@@ -243,6 +243,41 @@ public class OidcIdTokenAuthenticatorTest {
     }
 
     @Test
+    public void authenticateShouldThrowWhenAudienceIsNotClientId(final WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        final RSAKey jwk = new RSAKeyGenerator(2048).keyUse(KeyUse.SIGNATURE).keyID(UUID.randomUUID().toString()).generate();
+        final var jwkSet = new JWKSet(jwk.toPublicJWK());
+
+        WireMock.stubFor(WireMock.get(WireMock.urlPathEqualTo("/jwks"))
+                .willReturn(WireMock.aResponse()
+                        .withStatus(HttpStatus.SC_OK)
+                        .withHeader(HttpHeaders.CONTENT_TYPE, ContentType.APPLICATION_JSON.getMimeType())
+                        .withBody(jwkSet.toString())));
+
+        oidcConfiguration.setIssuer(wmRuntimeInfo.getHttpBaseUrl());
+        oidcConfiguration.setJwksUri(new URI(wmRuntimeInfo.getHttpBaseUrl() + "/jwks"));
+
+        final var token = new JWSObject(
+                new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(jwk.getKeyID()).build(),
+                new Payload(Map.of(
+                        IDTokenClaimsSet.SUB_CLAIM_NAME, "subject",
+                        IDTokenClaimsSet.AUD_CLAIM_NAME, "otherClientId",
+                        IDTokenClaimsSet.ISS_CLAIM_NAME, wmRuntimeInfo.getHttpBaseUrl(),
+                        IDTokenClaimsSet.EXP_CLAIM_NAME, LocalDateTime.now().plusMinutes(1).atZone(ZoneId.systemDefault()).toEpochSecond(),
+                        IDTokenClaimsSet.IAT_CLAIM_NAME, LocalDateTime.now().minusMinutes(1).atZone(ZoneId.systemDefault()).toEpochSecond(),
+                        USERNAME_CLAIM_NAME, "username"
+                ))
+        );
+        token.sign(new RSASSASigner(jwk));
+
+        final var authenticator = new OidcIdTokenAuthenticator(oidcConfiguration, "clientId");
+
+        Assertions.assertThatExceptionOfType(AlpineAuthenticationException.class)
+                .isThrownBy(() -> authenticator.authenticate(token.serialize(), PROFILE_CREATOR))
+                .satisfies(exception -> assertThat(exception.getCauseType())
+                        .isEqualTo(AlpineAuthenticationException.CauseType.INVALID_CREDENTIALS));
+    }
+
+    @Test
     public void resolveJwkSetShouldReturnCachedValueWhenAvailable() throws Exception {
         final var cachedJwkSet = new JWKSet();
         OidcIdTokenAuthenticator.seedCache(cachedJwkSet);

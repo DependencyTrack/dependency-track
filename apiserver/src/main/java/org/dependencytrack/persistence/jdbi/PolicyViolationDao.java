@@ -16,25 +16,25 @@
  * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) OWASP Foundation. All Rights Reserved.
  */
-package org.dependencytrack.dex.api.failure;
+package org.dependencytrack.persistence.jdbi;
 
+import org.jdbi.v3.sqlobject.customizer.Bind;
+import org.jdbi.v3.sqlobject.statement.SqlQuery;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-/**
- * A {@link FailureException} thrown by the engine when a side effect failed.
- * <p>
- * Application code must never throw this exception.
- */
-public final class SideEffectFailureException extends FailureException {
+import java.util.UUID;
 
-    private final String sideEffectName;
+/// @since 5.3.0
+@NullMarked
+public interface PolicyViolationDao {
 
-    public SideEffectFailureException(String sideEffectName, @Nullable Throwable cause) {
-        super("Side effect %s failed".formatted(sideEffectName), null, cause, false);
-        this.sideEffectName = sideEffectName;
-    }
-
-    public String getSideEffectName() {
-        return sideEffectName;
-    }
+    @SqlQuery("""
+        SELECT "ID"
+          FROM "POLICYVIOLATION"
+         WHERE "UUID" = :violationUuid
+           AND "COMPONENT_ID" = :componentId
+        """)
+    @Nullable
+    Long getViolationId(@Bind long componentId, @Bind UUID violationUuid);
 }

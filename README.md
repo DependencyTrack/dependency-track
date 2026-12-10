@@ -25,10 +25,10 @@ capabilities of Software Bill of Materials (SBOM).
 
 > [!IMPORTANT]
 > **Looking for Dependency-Track v4?**
-> * v4 is in maintenance mode on the [`4.14.x` branch](https://github.com/DependencyTrack/dependency-track/tree/4.14.x).
+> * v4 reached end-of-life in December 2026, and no longer receives updates, including security fixes.
+> * v4 source code remains available on the [`4.14.x` branch](https://github.com/DependencyTrack/dependency-track/tree/4.14.x).
 > * v4 documentation: <https://dependencytrack.github.io/docs/4.x>.
 > * Migrating from v4 to v5? See [V5_MIGRATION.md](./V5_MIGRATION.md).
-> * v4 will reach end-of-life in December 2026, *~6 months* after v5 GA.
 
 ## Quickstart
 
@@ -44,12 +44,6 @@ User-facing documentation is rendered at <https://dependencytrack.github.io/docs
 1. [Code of conduct](CODE_OF_CONDUCT.md)
 2. [Contribution guidelines](CONTRIBUTING.md)
 3. [Developer guide](DEVELOPING.md)
-
-## Community
-
-Dependency-Track is an open source project maintained by a community of contributors.
-Join the [monthly community meeting](https://github.com/DependencyTrack/community#community-meetings)
-to hear project updates, ask questions, and meet other users and maintainers.
 
 ## See also
 

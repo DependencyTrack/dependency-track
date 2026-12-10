@@ -19,8 +19,10 @@
 package org.dependencytrack.resources;
 
 import alpine.model.Team;
+import alpine.model.auth.ApiKeyPrincipal;
 import alpine.model.auth.Principal;
 import alpine.model.auth.TeamRef;
+import alpine.model.auth.UserPrincipal;
 import alpine.server.resources.AlpineResource;
 import org.dependencytrack.api.v2.model.TotalCount;
 import org.dependencytrack.api.v2.model.TotalCountType;
@@ -51,6 +53,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
 import static org.dependencytrack.common.MdcKeys.MDC_COMPONENT_UUID;
 import static org.dependencytrack.common.MdcKeys.MDC_PROJECT_NAME;
@@ -176,23 +179,25 @@ public abstract class AbstractApiResource extends AlpineResource {
      *
      * @param jdbiHandle    The {@link Handle} to use.
      * @param componentUuid {@link UUID} of the component to verify access permission for.
+     * @return The ID of the component.
      * @throws NoSuchElementException       When no component with the given {@link UUID} exists.
      * @throws ProjectAccessDeniedException When the authenticated {@link Principal}
      *                                      does not have access to the given {@link Project}.
      */
-    protected void requireComponentAccess(final Handle jdbiHandle, final UUID componentUuid) {
-        final var dao = jdbiHandle.attach(ComponentDao.class);
-
-        final Boolean isAccessible = dao.isAccessible(componentUuid);
-        if (isAccessible == null) {
+    protected long requireComponentAccess(final Handle jdbiHandle, final UUID componentUuid) {
+        final ComponentDao.AccessibleComponentRow access =
+                jdbiHandle.attach(ComponentDao.class).getComponentAccess(componentUuid);
+        if (access == null) {
             throw new NoSuchElementException("Component could not be found");
-        } else if (!isAccessible) {
+        } else if (!access.isAccessible()) {
             try (var _ = new MdcScope(Map.of(MDC_COMPONENT_UUID, componentUuid.toString()))) {
                 logSecurityEvent(logger, SecurityMarkers.SECURITY_FAILURE, "Unauthorized project access attempt");
             }
 
             throw new ProjectAccessDeniedException("Access to the requested project is forbidden");
         }
+
+        return access.id();
     }
 
     /**
@@ -245,6 +250,17 @@ public abstract class AbstractApiResource extends AlpineResource {
         return projects.stream()
                 .filter(project -> accessibleUuids.contains(project.getUuid()))
                 .toList();
+    }
+
+    /// @since 5.3.0
+    protected String getPrincipalName() {
+        return switch (requireNonNull(getPrincipal())) {
+            case UserPrincipal user -> user.username();
+            case ApiKeyPrincipal apiKey ->
+                apiKey.teams().isEmpty()
+                        ? apiKey.maskedKey()
+                        : apiKey.teams().getFirst().name();
+        };
     }
 
     protected @Nullable TotalCount convertTotalCount(Page.@Nullable TotalCount totalCount) {

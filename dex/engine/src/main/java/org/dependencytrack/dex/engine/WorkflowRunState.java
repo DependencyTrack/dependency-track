@@ -26,7 +26,6 @@ import org.dependencytrack.dex.engine.WorkflowCommand.ContinueRunAsNewCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateActivityTaskCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateChildRunCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateTimerCommand;
-import org.dependencytrack.dex.engine.WorkflowCommand.RecordSideEffectResultCommand;
 import org.dependencytrack.dex.engine.api.WorkflowRunStatus;
 import org.dependencytrack.dex.proto.event.v1.ActivityTaskCreated;
 import org.dependencytrack.dex.proto.event.v1.ChildRunCompleted;
@@ -34,7 +33,6 @@ import org.dependencytrack.dex.proto.event.v1.ChildRunCreated;
 import org.dependencytrack.dex.proto.event.v1.ChildRunFailed;
 import org.dependencytrack.dex.proto.event.v1.RunCompleted;
 import org.dependencytrack.dex.proto.event.v1.RunCreated;
-import org.dependencytrack.dex.proto.event.v1.SideEffectExecuted;
 import org.dependencytrack.dex.proto.event.v1.TimerCreated;
 import org.dependencytrack.dex.proto.event.v1.TimerElapsed;
 import org.dependencytrack.dex.proto.event.v1.WorkflowEvent;
@@ -358,7 +356,6 @@ final class WorkflowRunState {
             case WORKFLOW_TASK_STARTED,
                     WORKFLOW_TASK_COMPLETED,
                     RUN_CANCELED,
-                    SIDE_EFFECT_EXECUTED,
                     EXTERNAL_EVENT_RECEIVED,
                     SUBJECT_NOT_SET -> {}
         }
@@ -382,7 +379,6 @@ final class WorkflowRunState {
         switch (command) {
             case CompleteRunCommand it -> processCompleteRunCommand(it);
             case ContinueRunAsNewCommand it -> processContinueAsNewCommand(it);
-            case RecordSideEffectResultCommand it -> processRecordSideEffectResultCommand(it);
             case CreateActivityTaskCommand it -> processCreateActivityTaskCommand(it);
             case CreateChildRunCommand it -> processCreateChildRunCommand(it);
             case CreateTimerCommand it -> processCreateTimerCommand(it);
@@ -477,19 +473,6 @@ final class WorkflowRunState {
                         .setTimestamp(Timestamps.now())
                         .setRunCreated(newRunCreatedBuilder)
                         .build()));
-    }
-
-    private void processRecordSideEffectResultCommand(final RecordSideEffectResultCommand command) {
-        final var subjectBuilder = SideEffectExecuted.newBuilder().setName(command.name());
-        if (command.result() != null) {
-            subjectBuilder.setResult(command.result());
-        }
-
-        applyEvent(WorkflowEvent.newBuilder()
-                .setId(command.eventId())
-                .setTimestamp(Timestamps.now())
-                .setSideEffectExecuted(subjectBuilder.build())
-                .build());
     }
 
     private void processCreateActivityTaskCommand(final CreateActivityTaskCommand command) {

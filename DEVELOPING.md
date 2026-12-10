@@ -8,8 +8,7 @@
 
 * JDK 25+ ([Temurin](https://adoptium.net/temurin/releases) distribution recommended)
 * Maven 3.9+
-* Docker or Podman (required for [tests](#testing) and [dev mode](#dev-mode))
-* [Buf CLI](https://buf.build/product/cli) for linting and formatting Protobuf
+* Docker or Podman (required for [tests](#testing), [dev mode](#dev-mode), and linting)
 * A Java IDE (IntelliJ recommended)
 
 > [!TIP]
@@ -49,6 +48,10 @@ as it evolves and to avoid steering changes in directions we are actively moving
 For substantial changes, see also the [Architecture Decision Record](./CONTRIBUTING.md#architecture-decision-records)
 process in `CONTRIBUTING.md`.
 
+> [!NOTE]
+> [`AGENTS.md`](./AGENTS.md) mirrors these constraints for coding agents.
+> Keep both in sync to prevent drift.
+
 ### REST API v1 is in maintenance mode
 
 New endpoints must be added to API v2, which lives in the [`api`](./api) module and follows
@@ -72,6 +75,13 @@ See [`docs/PERSISTENCE.md`](./docs/PERSISTENCE.md).
 The system processes large volumes of components, vulnerabilities, and analyses. Optimize
 for throughput. Batch work, minimize network round trips, and avoid per-record hot paths
 that issue one query, request, or message at a time.
+
+### Design for observed scale
+
+Observed deployments reach 100k projects and tens of millions of components. BOMs reach
+200 MB uncompressed in extreme cases, though most are far smaller. Check designs that
+touch this data, or data that grows with it, against these numbers, including the write
+cost of new indexes and columns. Configuration and other hand-maintained data stays small.
 
 ### Strong consistency by default
 
@@ -99,6 +109,10 @@ See [`docs/INTERRUPTIBILITY.md`](./docs/INTERRUPTIBILITY.md).
 
 See [`docs/NULLABILITY.md`](./docs/NULLABILITY.md).
 
+### Project-scoped data must apply portfolio access control
+
+See [`docs/PORTFOLIO_ACCESS_CONTROL.md`](./docs/PORTFOLIO_ACCESS_CONTROL.md).
+
 ## Building
 
 Build the project:
@@ -110,6 +124,13 @@ make build
 > [!TIP]
 > (Re-) building the entire project via `make build` is cheap due to [build caching](#build-cache).
 > You generally don't need to build modules selectively.
+
+`make build` skips test compilation.
+To also compile tests, e.g. after changing a method that tests in other modules use:
+
+```shell
+make build-tests
+```
 
 The resulting JAR is placed in `./apiserver/target` as `dependency-track-apiserver.jar`.
 It ships with an embedded Jetty server, there's no need to deploy it in an application
@@ -148,6 +169,8 @@ which IntelliJ offers on first open. Enable it per project under
 
 `make format-java` is the source of truth.
 
+Conventions the formatter can't check are documented in [`docs/CODE_STYLE.md`](./docs/CODE_STYLE.md).
+
 ### Static Analysis
 
 Static analysis happens for every build using [Error Prone](https://errorprone.info/).
@@ -160,7 +183,19 @@ possible scope and consider including a comment as to *why* the check is wrong i
 Error Prone's [bug patterns](https://errorprone.info/bugpatterns) documentation includes details
 and suppression guidance.
 
+### Markdown Links
+
+[lychee](https://github.com/lycheeverse/lychee) checks relative links and anchors in Markdown files:
+
+```shell
+make lint-docs
+```
+
+Link the first mention per section of a tracked file or directory, so the check catches renames.
+
 ## Testing
+
+See [`docs/TESTING.md`](./docs/TESTING.md) for how we write tests.
 
 Run all tests:
 
@@ -192,6 +227,12 @@ Run e2e tests:
 make test-e2e
 ```
 
+Run the [architecture rules](./docs/TESTING.md#architecture-rules):
+
+```shell
+make test-architecture
+```
+
 ## Dev Mode
 
 Dev mode launches the API server with auto-provisioned containers for PostgreSQL
@@ -221,22 +262,6 @@ To remove reused (or otherwise stale) dev services containers, e.g. to start fro
 ```shell
 make apiserver-dev-remove-containers
 ```
-
-## DataNucleus Bytecode Enhancement
-
-Classes annotated with `@PersistenceCapable` must be
-[enhanced](https://www.datanucleus.org/products/accessplatform/jdo/enhancer.html)
-post-compilation. Maven handles this automatically, but IDEs run their own builds
-and may skip the enhancement step.
-
-If you see `NucleusUserException: Found Meta-Data for class ... but this class is either not enhanced`
-when running tests from your IDE, run:
-
-```shell
-make datanucleus-enhance
-```
-
-Then re-run the test. Ensure your IDE is not cleaning the `target` directory before execution.
 
 ## Database Migrations
 

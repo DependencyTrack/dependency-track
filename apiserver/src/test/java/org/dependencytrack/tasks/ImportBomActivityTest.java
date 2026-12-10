@@ -27,17 +27,25 @@ import org.dependencytrack.dex.engine.api.DexEngine;
 import org.dependencytrack.filestorage.api.FileStorage;
 import org.dependencytrack.filestorage.memory.MemoryFileStorage;
 import org.dependencytrack.filestorage.proto.v1.FileMetadata;
+import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Classifier;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.ComponentOccurrence;
 import org.dependencytrack.model.ComponentProperty;
 import org.dependencytrack.model.License;
+import org.dependencytrack.model.OrganizationalEntity;
 import org.dependencytrack.model.Project;
+import org.dependencytrack.model.ProjectMetadata;
+import org.dependencytrack.model.Scope;
+import org.dependencytrack.model.Severity;
+import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.notification.NotificationScope;
 import org.dependencytrack.notification.proto.v1.BomProcessingFailedSubject;
 import org.dependencytrack.notification.proto.v1.Notification;
 import org.dependencytrack.persistence.DatabaseSeedingInitTask;
+import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.ProjectDao;
 import org.dependencytrack.persistence.jdbi.command.CloneProjectCommand;
 import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
@@ -46,6 +54,8 @@ import org.jdbi.v3.core.Jdbi;
 import org.jdbi.v3.core.mapper.reflect.ConstructorMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
@@ -553,6 +563,101 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 .as("re-import of an unchanged BOM must not update project metadata")
                 .hasSize(1)
                 .isEqualTo(metadataRowVersionsBefore);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldPreserveComponentAndAuditWhenRequiredScopeChanges(final boolean initiallyRequired) throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final String bom = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "components": [
+                    {
+                      "bom-ref": "a",
+                      "type": "library",
+                      "name": "acme-lib",
+                      "version": "1.0.0",
+                      "purl": "pkg:maven/com.acme/acme-lib@1.0.0"%s
+                    }
+                  ]
+                }
+                """;
+
+        final String explicitScope = ", \"scope\": \"required\"";
+        final byte[] initialBom =
+                bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
+
+        final List<Component> components = qm.getAllComponents(project);
+        assertThat(components).hasSize(1);
+        final Component component = components.getFirst();
+        assertThat(component.getScope()).isEqualTo(initiallyRequired ? Scope.REQUIRED : null);
+        final UUID componentUuid = component.getUuid();
+        final long componentId = component.getId();
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("INT-001");
+        vuln.setSource(Vulnerability.Source.INTERNAL);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "internal");
+
+        final long analysisId = inJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(componentId, vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withSuppress(true)
+                        .withCommenter("Jane Doe")
+                        .withComment("Historical audit comment")));
+
+        final List<String> auditBefore = getAuditRows(analysisId);
+        assertThat(auditBefore).hasSizeGreaterThan(1);
+        assertThat(auditBefore).anyMatch(row -> row.contains("Historical audit comment"));
+
+        truncateNotificationOutbox();
+        final byte[] reimportBom =
+                bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
+        activity.execute(null, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
+        assertBomProcessedNotification();
+
+        final List<UUID> componentUuids = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT "UUID" FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(UUID.class)
+                .list());
+        assertThat(componentUuids).containsExactly(componentUuid);
+        final String persistedScope = withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT COALESCE("SCOPE", 'NULL') FROM "COMPONENT"
+                         WHERE "PROJECT_ID" = :projectId
+                        """)
+                .bind("projectId", project.getId())
+                .mapTo(String.class)
+                .one());
+        assertThat(persistedScope).isEqualTo(initiallyRequired ? "NULL" : "REQUIRED");
+        assertThat(getRowVersions("COMPONENT", project.getId())).hasSize(1);
+        assertThat(getAuditRows(analysisId)).containsExactlyElementsOf(auditBefore);
+    }
+
+    private static List<String> getAuditRows(final long analysisId) {
+        return withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT to_jsonb(a)::text AS row
+                          FROM "ANALYSIS" a WHERE a."ID" = :analysisId
+                        UNION ALL
+                        SELECT to_jsonb(c)::text AS row
+                          FROM "ANALYSISCOMMENT" c WHERE c."ANALYSIS_ID" = :analysisId
+                        ORDER BY row
+                        """)
+                .bind("analysisId", analysisId)
+                .mapTo(String.class)
+                .list());
     }
 
     @Test
@@ -2091,6 +2196,60 @@ class ImportBomActivityTest extends PersistenceCapableTest {
     }
 
     @Test
+    void informIssue3935ManufacturerTest() throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        final var bomFileMetadata = storeBomFile("bom-issue3935-manufacturer.json");
+        final var bomUploadToken = UUID.randomUUID();
+        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        assertBomProcessedNotification();
+        qm.getPersistenceManager().refresh(project);
+
+        assertThat(project.getMetadata()).isNotNull();
+        assertThat(project.getMetadata().getManufacturer()).satisfies(manufacturer -> {
+            assertThat(manufacturer.getName()).isEqualTo("Acme, Inc.");
+            assertThat(manufacturer.getUrls()).containsOnly("https://acme.example.com");
+            assertThat(manufacturer.getContacts()).satisfiesExactly(contact -> {
+                assertThat(contact.getName()).isEqualTo("Acme BOM Team");
+                assertThat(contact.getEmail()).isEqualTo("bom-team@acme.example.com");
+            });
+        });
+    }
+
+    @Test
+    void informIssue3935ManufacturerUpdateTest() throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        // Pre-existing metadata forces the import down the update branch of
+        // processProject, rather than persisting a fresh ProjectMetadata.
+        final var existingSupplier = new OrganizationalEntity();
+        existingSupplier.setName("Existing Supplier");
+        final var existingMetadata = new ProjectMetadata();
+        existingMetadata.setProject(project);
+        existingMetadata.setSupplier(existingSupplier);
+        qm.persist(existingMetadata);
+
+        final var bomFileMetadata = storeBomFile("bom-issue3935-manufacturer.json");
+        final var bomUploadToken = UUID.randomUUID();
+        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        assertBomProcessedNotification();
+
+        // Evict so the pre-persisted ProjectMetadata instance isn't served from the cache.
+        qm.getPersistenceManager().evictAll();
+        final Project persistentProject = qm.getObjectByUuid(Project.class, project.getUuid());
+
+        assertThat(persistentProject.getMetadata()).isNotNull();
+        assertThat(persistentProject.getMetadata().getManufacturer())
+                .satisfies(manufacturer -> assertThat(manufacturer.getName()).isEqualTo("Acme, Inc."));
+    }
+
+    @Test
     void informIssue4455Test() throws Exception {
         final var project = new Project();
         project.setName("acme-app");
@@ -2814,7 +2973,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                                 .formatted("[{\"license\": {\"id\": \"MIT\"}}]")
                                 .getBytes(StandardCharsets.UTF_8)),
                         UUID.randomUUID()));
-        final List<Long> rowIdsBefore = getLicenseRowIds();
+        final List<String> rowVersionsBefore = getLicenseRowVersions();
 
         activity.execute(
                 null,
@@ -2826,8 +2985,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                                 .getBytes(StandardCharsets.UTF_8)),
                         UUID.randomUUID()));
 
-        assertThat(rowIdsBefore).hasSize(1);
-        assertThat(getLicenseRowIds()).hasSize(2).startsWith(rowIdsBefore.getFirst());
+        assertThat(rowVersionsBefore).hasSize(1);
+        assertThat(getLicenseRowVersions()).hasSize(2).startsWith(rowVersionsBefore.getFirst());
     }
 
     @Test
@@ -2869,11 +3028,13 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 .getOrDefault(componentId, List.of()));
     }
 
-    private static List<Long> getLicenseRowIds() {
+    private static List<String> getLicenseRowVersions() {
         return withJdbiHandle(
                 handle -> handle.createQuery("""
-                        SELECT "ID" FROM "COMPONENTLICENSES" ORDER BY "ID"
-                        """).mapTo(Long.class).list());
+                        SELECT CAST(xmin AS TEXT)
+                          FROM "COMPONENTLICENSES"
+                         ORDER BY "COMPONENT_ID", "ORDINALITY"
+                        """).mapTo(String.class).list());
     }
 
     private static List<String> getRowVersions(@CompileTimeConstant String table, long projectId) {

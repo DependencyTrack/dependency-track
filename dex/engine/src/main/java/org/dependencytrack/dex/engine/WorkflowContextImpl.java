@@ -35,14 +35,12 @@ import org.dependencytrack.dex.api.WorkflowRunDeterminismError;
 import org.dependencytrack.dex.api.failure.ActivityFailureException;
 import org.dependencytrack.dex.api.failure.CancellationFailureException;
 import org.dependencytrack.dex.api.failure.ChildWorkflowFailureException;
-import org.dependencytrack.dex.api.failure.SideEffectFailureException;
 import org.dependencytrack.dex.api.payload.PayloadConverter;
 import org.dependencytrack.dex.engine.WorkflowCommand.CompleteRunCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.ContinueRunAsNewCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateActivityTaskCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateChildRunCommand;
 import org.dependencytrack.dex.engine.WorkflowCommand.CreateTimerCommand;
-import org.dependencytrack.dex.engine.WorkflowCommand.RecordSideEffectResultCommand;
 import org.dependencytrack.dex.engine.api.WorkflowRunStatus;
 import org.dependencytrack.dex.proto.event.v1.ActivityTaskCompleted;
 import org.dependencytrack.dex.proto.event.v1.ActivityTaskCreated;
@@ -52,7 +50,6 @@ import org.dependencytrack.dex.proto.event.v1.ChildRunCreated;
 import org.dependencytrack.dex.proto.event.v1.ChildRunFailed;
 import org.dependencytrack.dex.proto.event.v1.RunCanceled;
 import org.dependencytrack.dex.proto.event.v1.RunCreated;
-import org.dependencytrack.dex.proto.event.v1.SideEffectExecuted;
 import org.dependencytrack.dex.proto.event.v1.TimerCreated;
 import org.dependencytrack.dex.proto.event.v1.TimerElapsed;
 import org.dependencytrack.dex.proto.event.v1.WorkflowEvent;
@@ -71,9 +68,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Queue;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
-import java.util.function.Function;
 
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElse;
@@ -99,7 +97,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     private final BooleanSupplier hasPendingWorkSupplier;
     private final List<WorkflowEvent> suspendedEvents;
     private final Map<Integer, WorkflowEvent> eventById;
-    private final Map<Integer, WorkflowCommand> pendingCommandByEventId;
+    private final SortedMap<Integer, WorkflowCommand> pendingCommandByEventId;
     private final Map<Integer, AwaitableImpl<?>> pendingAwaitableByEventId;
     private final Map<String, Queue<AwaitableImpl<?>>> pendingAwaitablesByExternalEventId;
     private final Map<String, Queue<WorkflowEvent>> bufferedExternalEvents;
@@ -108,7 +106,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     private int currentEventId;
     private @Nullable Timestamp currentTime;
     private @Nullable A argument;
-    private boolean isInSideEffect;
     private boolean isReplaying;
     private boolean isSuspended;
     private @Nullable String customStatus;
@@ -140,7 +137,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         this.hasPendingWorkSupplier = hasPendingWorkSupplier;
         this.suspendedEvents = new ArrayList<>();
         this.eventById = new HashMap<>();
-        this.pendingCommandByEventId = new HashMap<>();
+        this.pendingCommandByEventId = new TreeMap<>();
         this.pendingAwaitableByEventId = new HashMap<>();
         this.pendingAwaitablesByExternalEventId = new HashMap<>();
         this.bufferedExternalEvents = new HashMap<>();
@@ -216,8 +213,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
             final PayloadConverter<AA> argumentConverter,
             final PayloadConverter<AR> resultConverter,
             final RetryPolicy retryPolicy) {
-        requireNotInSideEffect("Activities can not be called from within a side effect");
-
         final int eventId = currentEventId++;
         pendingCommandByEventId.put(
                 eventId,
@@ -243,8 +238,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
             @Nullable WA argument,
             PayloadConverter<WA> argumentConverter,
             PayloadConverter<WR> resultConverter) {
-        requireNotInSideEffect("Child workflows can not be called from within a side effect");
-
         final int eventId = currentEventId++;
         pendingCommandByEventId.put(
                 eventId,
@@ -270,8 +263,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     private AwaitableImpl<Void> createTimerInternal(final String name, final Duration delay) {
-        requireNotInSideEffect("Timers can not be created from within a side effect");
-
         final int eventId = currentEventId++;
         final int elapsedEventId = currentEventId++;
         pendingCommandByEventId.put(
@@ -290,43 +281,8 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     @Override
-    public <SA, SR> Awaitable<SR> executeSideEffect(
-            final String name,
-            final @Nullable SA argument,
-            final PayloadConverter<SR> resultConverter,
-            final Function<@Nullable SA, @Nullable SR> function) {
-        requireNotInSideEffect("Nested side effects are not allowed");
-        requireNonNull(name, "name must not be null");
-        requireNonNull(resultConverter, "resultConverter must not be null");
-        requireNonNull(function, "sideEffectFunction must not be null");
-
-        final int eventId = currentEventId++;
-
-        final var awaitable = new AwaitableImpl<>(this, resultConverter);
-        pendingAwaitableByEventId.put(eventId, awaitable);
-
-        if (!isReplaying) {
-            try {
-                isInSideEffect = true;
-                final SR result = function.apply(argument);
-                final Payload resultPayload = resultConverter.convertToPayload(result);
-                pendingCommandByEventId.put(eventId, new RecordSideEffectResultCommand(name, eventId, resultPayload));
-                awaitable.complete(resultPayload);
-            } catch (RuntimeException e) {
-                awaitable.completeExceptionally(new SideEffectFailureException(name, e));
-            } finally {
-                isInSideEffect = false;
-            }
-        }
-
-        return awaitable;
-    }
-
-    @Override
     public <ER> Awaitable<ER> waitForExternalEvent(
             final String externalEventId, final PayloadConverter<ER> resultConverter, final Duration timeout) {
-        requireNotInSideEffect("Waiting for external events is not allowed from within a side effect");
-
         final var awaitable = new AwaitableImpl<>(this, resultConverter);
 
         final Queue<WorkflowEvent> bufferedEvents = bufferedExternalEvents.get(externalEventId);
@@ -372,7 +328,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
 
     @Override
     public void continueAsNew(final ContinueAsNewOptions<A> options) {
-        requireNotInSideEffect("continueAsNew is not allowed from within a side effect");
         requireNonNull(options, "options must not be null");
         final boolean hasUnemittedCreateCommand = pendingCommandByEventId.values().stream()
                 .anyMatch(cmd -> cmd instanceof CreateActivityTaskCommand
@@ -401,7 +356,7 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         } catch (WorkflowRunCanceledError e) {
             cancel(requireNonNullElse(e.getMessage(), "Workflow run was canceled"));
         } catch (WorkflowRunContinuedAsNewError e) {
-            continueAsNew(e.getArgument());
+            onContinuedAsNew(e.getArgument());
         } catch (WorkflowRunDeterminismError | Exception e) {
             fail(e);
         }
@@ -410,6 +365,24 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
                 !isSuspended ? List.copyOf(pendingCommandByEventId.values()) : Collections.emptyList();
 
         return new WorkflowRunExecutionResult(commands, customStatus);
+    }
+
+    private void onContinuedAsNew(final @Nullable Payload argument) {
+        // Continuing as new discards the remaining events, which may hold control requests that must not be lost.
+        WorkflowEvent event;
+        while ((event = nextEvent()) != null) {
+            switch (event.getSubjectCase()) {
+                case RUN_CANCELED -> {
+                    cancel(event.getRunCanceled().getReason());
+                    return;
+                }
+                case RUN_SUSPENDED -> isSuspended = true;
+                case RUN_RESUMED -> isSuspended = false;
+                default -> {}
+            }
+        }
+
+        continueAsNew(argument);
     }
 
     @Nullable
@@ -455,7 +428,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
             case CHILD_RUN_FAILED -> onChildRunFailed(event);
             case TIMER_CREATED -> onTimerCreated(event);
             case TIMER_ELAPSED -> onTimerElapsed(event);
-            case SIDE_EFFECT_EXECUTED -> onSideEffectExecuted(event);
             case EXTERNAL_EVENT_RECEIVED -> onExternalEventReceived(event);
             case WORKFLOW_TASK_COMPLETED, RUN_COMPLETED, SUBJECT_NOT_SET -> {}
         }
@@ -510,6 +482,11 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     private void onRunSuspended(final WorkflowEvent ignored) {
+        if (hasPendingCompletion()) {
+            logger().debug("Completed before the suspension took effect");
+            return;
+        }
+
         logger().debug("Suspended");
         isSuspended = true;
     }
@@ -525,7 +502,9 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         logger().debug("Resumed");
         isSuspended = false;
 
-        for (final WorkflowEvent event : suspendedEvents) {
+        final List<WorkflowEvent> eventsToProcess = List.copyOf(suspendedEvents);
+        suspendedEvents.clear();
+        for (final WorkflowEvent event : eventsToProcess) {
             processEvent(event);
         }
     }
@@ -779,22 +758,6 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
         awaitable.complete(null);
     }
 
-    private void onSideEffectExecuted(final WorkflowEvent event) {
-        final SideEffectExecuted eventSubject = event.getSideEffectExecuted();
-        logger().debug("Side effect executed for event ID {}", event.getId());
-
-        final AwaitableImpl<?> awaitable = pendingAwaitableByEventId.get(event.getId());
-        if (awaitable == null) {
-            throw new WorkflowRunDeterminismError(
-                    """
-                    Encountered %s event for ID %d, but no corresponding \
-                    awaitable was found for it""".formatted(SideEffectExecuted.class.getSimpleName(), event.getId()));
-        }
-
-        pendingAwaitableByEventId.remove(event.getId());
-        awaitable.complete(eventSubject.hasResult() ? eventSubject.getResult() : null);
-    }
-
     private void onExternalEventReceived(final WorkflowEvent event) {
         final String externalEventId = event.getExternalEventReceived().getId();
         logger().debug("External event received for ID {}", externalEventId);
@@ -827,6 +790,15 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
     }
 
     private void cancel(final String reason) {
+        isSuspended = false;
+
+        if (hasPendingCompletion()) {
+            logger().debug("Workflow run {}/{} completed before the cancellation took effect", workflowName, runId);
+            return;
+        }
+
+        pendingCommandByEventId.clear();
+
         if (logger().isDebugEnabled()) {
             logger().debug("Workflow run {}/{} canceled", workflowName, runId);
         }
@@ -840,8 +812,10 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
                         customStatus,
                         /* result */ null,
                         FailureConverter.toFailure(new CancellationFailureException(reason))));
+    }
 
-        isSuspended = false;
+    private boolean hasPendingCompletion() {
+        return pendingCommandByEventId.values().stream().anyMatch(CompleteRunCommand.class::isInstance);
     }
 
     private void complete(final @Nullable R result) {
@@ -874,6 +848,9 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
             logger().debug("Workflow run {}/{} failed", workflowName, runId, exception);
         }
 
+        // Commands from a non-deterministic execution may reuse event IDs of tasks that still exist.
+        pendingCommandByEventId.clear();
+
         final int eventId = currentEventId++;
         pendingCommandByEventId.put(
                 eventId,
@@ -883,11 +860,5 @@ final class WorkflowContextImpl<A, R> implements WorkflowContext<A> {
                         customStatus,
                         /* result */ null,
                         FailureConverter.toFailure(exception)));
-    }
-
-    private void requireNotInSideEffect(final String message) {
-        if (isInSideEffect) {
-            throw new IllegalStateException(message);
-        }
     }
 }

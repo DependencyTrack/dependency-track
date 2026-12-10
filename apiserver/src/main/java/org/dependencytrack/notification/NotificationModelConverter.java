@@ -20,11 +20,9 @@ package org.dependencytrack.notification;
 
 import alpine.model.User;
 import com.google.protobuf.util.Timestamps;
-import org.dependencytrack.model.Analysis;
 import org.dependencytrack.model.Cwe;
 import org.dependencytrack.model.Tag;
 import org.dependencytrack.model.Vex;
-import org.dependencytrack.model.ViolationAnalysis;
 import org.dependencytrack.notification.proto.v1.Bom;
 import org.dependencytrack.notification.proto.v1.Component;
 import org.dependencytrack.notification.proto.v1.Group;
@@ -32,12 +30,10 @@ import org.dependencytrack.notification.proto.v1.Level;
 import org.dependencytrack.notification.proto.v1.Policy;
 import org.dependencytrack.notification.proto.v1.PolicyCondition;
 import org.dependencytrack.notification.proto.v1.PolicyViolation;
-import org.dependencytrack.notification.proto.v1.PolicyViolationAnalysis;
 import org.dependencytrack.notification.proto.v1.Project;
 import org.dependencytrack.notification.proto.v1.Scope;
 import org.dependencytrack.notification.proto.v1.UserSubject;
 import org.dependencytrack.notification.proto.v1.Vulnerability;
-import org.dependencytrack.notification.proto.v1.VulnerabilityAnalysis;
 import org.dependencytrack.parser.common.resolver.CweResolver;
 
 import java.util.Objects;
@@ -195,16 +191,6 @@ public final class NotificationModelConverter {
         return builder.build();
     }
 
-    public static PolicyViolationAnalysis convert(ViolationAnalysis analysis) {
-        return PolicyViolationAnalysis.newBuilder()
-                .setProject(convert(analysis.getProject()))
-                .setComponent(convert(analysis.getComponent()))
-                .setPolicyViolation(convert(analysis.getPolicyViolation()))
-                .setState(analysis.getAnalysisState().name())
-                .setSuppressed(analysis.isSuppressed())
-                .build();
-    }
-
     public static Project convert(org.dependencytrack.model.Project project) {
         final Project.Builder builder = Project.newBuilder()
                 .setUuid(project.getUuid().toString())
@@ -310,6 +296,12 @@ public final class NotificationModelConverter {
         if (vuln.getSeverity() != null) {
             builder.setSeverity(vuln.getSeverity().name());
         }
+        if (vuln.getEpssScore() != null) {
+            builder.setEpssScore(vuln.getEpssScore().doubleValue());
+        }
+        if (vuln.getEpssPercentile() != null) {
+            builder.setEpssPercentile(vuln.getEpssPercentile().doubleValue());
+        }
         if (vuln.getCwes() != null && !vuln.getCwes().isEmpty()) {
             vuln.getCwes().stream()
                     .map(cweId -> {
@@ -328,15 +320,5 @@ public final class NotificationModelConverter {
         }
 
         return builder.build();
-    }
-
-    public static VulnerabilityAnalysis convert(Analysis analysis) {
-        return VulnerabilityAnalysis.newBuilder()
-                .setProject(convert(analysis.getProject()))
-                .setComponent(convert(analysis.getComponent()))
-                .setVulnerability(convert(analysis.getVulnerability()))
-                .setState(analysis.getAnalysisState().name())
-                .setSuppressed(analysis.isSuppressed())
-                .build();
     }
 }

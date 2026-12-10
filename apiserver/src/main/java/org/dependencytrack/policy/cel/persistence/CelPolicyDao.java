@@ -469,7 +469,16 @@ public final class CelPolicyDao {
                           FROM "POLICY" AS p
                          INNER JOIN "POLICYCONDITION" AS pc
                             ON pc."POLICY_ID" = p."ID"
-                         WHERE p."ID" IN (
+                         WHERE (
+                                 NOT p."ONLY_LATEST_PROJECT_VERSION"
+                                 OR EXISTS (
+                                   SELECT 1
+                                     FROM "PROJECT"
+                                    WHERE "ID" = :projectId
+                                      AND "IS_LATEST"
+                                 )
+                               )
+                           AND p."ID" IN (
                            -- "Global" policies without restrictions.
                            SELECT p2."ID"
                              FROM "POLICY" AS p2
@@ -703,12 +712,17 @@ public final class CelPolicyDao {
                         SELECT ${fetchColumns?join(", ")}
                           FROM "PROJECT" AS p
                         <#if needsMetadataTools!false>
-                         INNER JOIN "PROJECT_METADATA" AS pm
+                          LEFT JOIN "PROJECT_METADATA" AS pm
                             ON pm."PROJECT_ID" = p."ID"
                         </#if>
                         <#if needsBomGenerated!false>
-                         INNER JOIN "BOM" AS b
-                            ON b."PROJECT_ID" = p."ID"
+                          LEFT JOIN LATERAL (
+                            SELECT "GENERATED"
+                              FROM "BOM"
+                             WHERE "PROJECT_ID" = p."ID"
+                             ORDER BY "ID" DESC
+                             LIMIT 1
+                          ) AS b ON TRUE
                         </#if>
                         <#if needsProperties!false>
                           LEFT JOIN LATERAL (

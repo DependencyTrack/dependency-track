@@ -233,6 +233,14 @@ message Vulnerability {
   // Whether the vulnerability is known to be exploited.
   optional bool is_kev = 21 [json_name = "isKev"];
 
+  // EPSS score of the vulnerability, resolved through its CVE alias if necessary.
+  // Unset when no EPSS data is available.
+  optional double epss_score = 22 [json_name = "epssScore"];
+
+  // EPSS percentile of the vulnerability, resolved through its CVE alias if necessary.
+  // Unset when no EPSS data is available.
+  optional double epss_percentile = 23 [json_name = "epssPercentile"];
+
   message Alias {
     string id = 1 [json_name = "vulnId"];
     string source = 2;

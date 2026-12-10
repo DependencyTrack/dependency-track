@@ -67,6 +67,7 @@ import org.dependencytrack.notification.proto.v1.BomValidationFailedSubject;
 import org.dependencytrack.parser.cyclonedx.CycloneDxValidator;
 import org.dependencytrack.parser.cyclonedx.util.ModelConverter;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao.ProjectPropertyRow;
 import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
@@ -132,6 +133,8 @@ import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RET
 import static org.dependencytrack.model.ConfigPropertyConstants.BOM_VALIDATION_MODE;
 import static org.dependencytrack.model.ConfigPropertyConstants.BOM_VALIDATION_TAGS_EXCLUSIVE;
 import static org.dependencytrack.model.ConfigPropertyConstants.BOM_VALIDATION_TAGS_INCLUSIVE;
+import static org.dependencytrack.model.ConfigPropertyConstants.GENERAL_MANUFACTURER_NAME;
+import static org.dependencytrack.model.ConfigPropertyConstants.GENERAL_MANUFACTURER_URL;
 import static org.dependencytrack.notification.NotificationTestUtil.createCatchAllNotificationRule;
 import static org.dependencytrack.notification.NotificationTestUtil.getNotificationOutbox;
 import static org.dependencytrack.notification.proto.v1.Group.GROUP_BOM_VALIDATION_FAILED;
@@ -140,6 +143,7 @@ import static org.dependencytrack.notification.proto.v1.Scope.SCOPE_PORTFOLIO;
 import static org.dependencytrack.parser.cyclonedx.CycloneDxBomAssert.assertThatBom;
 import static org.dependencytrack.persistence.jdbi.ConfigPropertyTestUtil.createConfigProperty;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -473,10 +477,11 @@ class BomResourceTest extends ResourceTest {
         componentWithVulnAndAnalysis.setDirectDependencies("[]");
         qm.createComponent(componentWithVulnAndAnalysis, false);
         qm.addVulnerability(vulnerability, componentWithVulnAndAnalysis, "internal");
-        qm.makeAnalysis(new MakeAnalysisCommand(componentWithVulnAndAnalysis, vulnerability)
+        final var command = new MakeAnalysisCommand(componentWithVulnAndAnalysis.getId(), vulnerability.getId())
                 .withState(AnalysisState.RESOLVED)
                 .withResponse(AnalysisResponse.UPDATE)
-                .withSuppress(true));
+                .withSuppress(true);
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(command));
 
         // Make componentWithoutVuln (acme-lib-a) depend on componentWithVuln (acme-lib-b)
         componentWithoutVuln.setDirectDependencies("""
@@ -629,6 +634,116 @@ class BomResourceTest extends ResourceTest {
         assertThat(componentWithoutVuln.getDirectDependencies()).isNotNull();
         assertThat(componentWithVuln.getDirectDependencies()).isNotNull();
         assertThat(componentWithVulnAndAnalysis.getDirectDependencies()).isNotNull();
+    }
+
+    @Test
+    void exportProjectAsCycloneDx16ManufacturerFromProjectMetadataTest() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        // A global default is configured, but the project-specific manufacturer
+        // captured from a previously imported BOM must take precedence over it.
+        createConfigProperty(GENERAL_MANUFACTURER_NAME, "Global Corp");
+
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        final var manufacturer = new OrganizationalEntity();
+        manufacturer.setName("Project-Specific Manufacturer");
+        final var projectMetadata = new ProjectMetadata();
+        projectMetadata.setProject(project);
+        projectMetadata.setManufacturer(manufacturer);
+        qm.persist(projectMetadata);
+
+        final Response response = jersey.target(V1_BOM + "/cyclonedx/project/" + project.getUuid())
+                .queryParam("version", "1.6")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get(Response.class);
+        assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+        final String jsonResponse = getPlainTextBody(response);
+        assertThatNoException()
+                .isThrownBy(() -> CycloneDxValidator.getInstance().validate(jsonResponse.getBytes()));
+        assertThatJson(jsonResponse).node("metadata.manufacturer.name").isEqualTo("Project-Specific Manufacturer");
+    }
+
+    @Test
+    void exportProjectAsCycloneDx16ManufacturerFromGlobalConfigTest() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        createConfigProperty(GENERAL_MANUFACTURER_NAME, "Global Corp");
+        createConfigProperty(GENERAL_MANUFACTURER_URL, "https://global.example.com");
+
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        final Response response = jersey.target(V1_BOM + "/cyclonedx/project/" + project.getUuid())
+                .queryParam("version", "1.6")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get(Response.class);
+        assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+        final String jsonResponse = getPlainTextBody(response);
+        assertThatNoException()
+                .isThrownBy(() -> CycloneDxValidator.getInstance().validate(jsonResponse.getBytes()));
+        assertThatJson(jsonResponse).node("metadata.manufacturer.name").isEqualTo("Global Corp");
+        assertThatJson(jsonResponse)
+                .node("metadata.manufacturer.url")
+                .isArray()
+                .containsExactly("https://global.example.com");
+    }
+
+    @Test
+    void exportProjectAsCycloneDx15OmitsManufacturerTest() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        createConfigProperty(GENERAL_MANUFACTURER_NAME, "Global Corp");
+
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        // metadata.manufacturer was introduced in CycloneDX 1.6, so it must not
+        // appear in exports using the default (1.5) or any earlier format.
+        final Response response = jersey.target(V1_BOM + "/cyclonedx/project/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get(Response.class);
+        assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+        final String jsonResponse = getPlainTextBody(response);
+        assertThatNoException()
+                .isThrownBy(() -> CycloneDxValidator.getInstance().validate(jsonResponse.getBytes()));
+        assertThatJson(jsonResponse).node("specVersion").isEqualTo("\"1.5\"");
+        assertThatJson(jsonResponse).node("metadata.manufacturer").isAbsent();
+    }
+
+    @Test
+    void exportProjectAsCycloneDx16ManufacturerAbsentTest() {
+        initializeWithPermissions(Permissions.VIEW_PORTFOLIO);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setVersion("1.0.0");
+        qm.persist(project);
+
+        final Response response = jersey.target(V1_BOM + "/cyclonedx/project/" + project.getUuid())
+                .queryParam("version", "1.6")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get(Response.class);
+        assertThat(response.getStatus()).isEqualTo(HttpStatus.SC_OK);
+
+        final String jsonResponse = getPlainTextBody(response);
+        assertThatNoException()
+                .isThrownBy(() -> CycloneDxValidator.getInstance().validate(jsonResponse.getBytes()));
+        assertThatJson(jsonResponse).node("metadata.manufacturer").isAbsent();
     }
 
     @Test
@@ -986,10 +1101,11 @@ class BomResourceTest extends ResourceTest {
         componentWithVulnAndAnalysis.setDirectDependencies("[]");
         qm.createComponent(componentWithVulnAndAnalysis, false);
         qm.addVulnerability(vulnerability, componentWithVulnAndAnalysis, "internal");
-        qm.makeAnalysis(new MakeAnalysisCommand(componentWithVulnAndAnalysis, vulnerability)
+        final var command = new MakeAnalysisCommand(componentWithVulnAndAnalysis.getId(), vulnerability.getId())
                 .withState(AnalysisState.RESOLVED)
                 .withResponse(AnalysisResponse.UPDATE)
-                .withSuppress(true));
+                .withSuppress(true);
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(command));
 
         // Make componentWithoutVuln (acme-lib-a) depend on componentWithVuln (acme-lib-b)
         componentWithoutVuln.setDirectDependencies("""
@@ -1192,10 +1308,11 @@ class BomResourceTest extends ResourceTest {
         componentWithVulnAndAnalysis.setDirectDependencies("[]");
         qm.createComponent(componentWithVulnAndAnalysis, false);
         qm.addVulnerability(vulnerability, componentWithVulnAndAnalysis, "internal");
-        qm.makeAnalysis(new MakeAnalysisCommand(componentWithVulnAndAnalysis, vulnerability)
+        final var command = new MakeAnalysisCommand(componentWithVulnAndAnalysis.getId(), vulnerability.getId())
                 .withState(AnalysisState.RESOLVED)
                 .withResponse(AnalysisResponse.UPDATE)
-                .withSuppress(true));
+                .withSuppress(true);
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(command));
 
         // Make componentWithoutVuln (acme-lib-a) depend on componentWithVuln (acme-lib-b)
         componentWithoutVuln.setDirectDependencies("""

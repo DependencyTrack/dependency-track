@@ -74,8 +74,11 @@ final class BomImportDao {
     record ExistingComponentPropertyRow(Long id, long componentId, ComponentProperty.Identity identity)
             implements ComponentOwnedRow<Long, ComponentProperty.Identity> {}
 
-    record ExistingComponentLicenseRow(Long id, long componentId, ComponentLicenseDao.ComponentLicenseRow identity)
-            implements ComponentOwnedRow<Long, ComponentLicenseDao.ComponentLicenseRow> {}
+    record ComponentLicenseKey(long componentId, long ordinality) {}
+
+    record ExistingComponentLicenseRow(
+            ComponentLicenseKey id, long componentId, ComponentLicenseDao.ComponentLicenseRow identity)
+            implements ComponentOwnedRow<ComponentLicenseKey, ComponentLicenseDao.ComponentLicenseRow> {}
 
     record ExistingComponentOccurrenceRow(UUID id, long componentId, ComponentOccurrence.Identity identity)
             implements ComponentOwnedRow<UUID, ComponentOccurrence.Identity> {}
@@ -98,22 +101,26 @@ final class BomImportDao {
             INSERT INTO "PROJECT_METADATA" AS meta (
               "PROJECT_ID"
             , "SUPPLIER"
+            , "MANUFACTURER"
             , "AUTHORS"
             , "TOOLS"
             )
-            VALUES (:projectId, :supplier, :authors, :tools)
+            VALUES (:projectId, :supplier, CAST(:manufacturer AS JSONB), :authors, :tools)
             ON CONFLICT ("PROJECT_ID") DO UPDATE
             SET "SUPPLIER" = EXCLUDED."SUPPLIER"
+              , "MANUFACTURER" = EXCLUDED."MANUFACTURER"
               , "AUTHORS" = EXCLUDED."AUTHORS"
               , "TOOLS" = EXCLUDED."TOOLS"
-            WHERE (meta."SUPPLIER", meta."AUTHORS", meta."TOOLS")
-                  IS DISTINCT FROM (EXCLUDED."SUPPLIER", EXCLUDED."AUTHORS", EXCLUDED."TOOLS")
+            WHERE (meta."SUPPLIER", meta."MANUFACTURER", meta."AUTHORS", meta."TOOLS")
+                  IS DISTINCT FROM (
+                    EXCLUDED."SUPPLIER", EXCLUDED."MANUFACTURER", EXCLUDED."AUTHORS", EXCLUDED."TOOLS")
             """)
                 .define(
                         ATTRIBUTE_QUERY_NAME,
                         "%s#upsertProjectMetadata".formatted(getClass().getSimpleName()))
                 .bind("projectId", projectId)
                 .bind("supplier", ENTITY_CONVERTER.convertToDatastore(metadata.getSupplier()))
+                .bind("manufacturer", ENTITY_CONVERTER.convertToDatastore(metadata.getManufacturer()))
                 .bind("authors", CONTACTS_CONVERTER.convertToDatastore(metadata.getAuthors()))
                 .bind("tools", TOOLS_CONVERTER.convertToDatastore(metadata.getTools()))
                 .execute();
@@ -903,8 +910,7 @@ final class BomImportDao {
 
     List<ExistingComponentLicenseRow> getComponentLicenses(long projectId) {
         return handle.createQuery(/* language=SQL */ """
-            SELECT cl."ID"
-                 , cl."COMPONENT_ID"
+            SELECT cl."COMPONENT_ID"
                  , cl."LICENSE_ID"
                  , cl."LICENSE"
                  , cl."LICENSE_EXPRESSION"
@@ -921,7 +927,7 @@ final class BomImportDao {
                         "%s#getComponentLicenses".formatted(getClass().getSimpleName()))
                 .bind("projectId", projectId)
                 .map((rs, _) -> new ExistingComponentLicenseRow(
-                        rs.getLong("ID"),
+                        new ComponentLicenseKey(rs.getLong("COMPONENT_ID"), rs.getLong("ORDINALITY")),
                         rs.getLong("COMPONENT_ID"),
                         new ComponentLicenseDao.ComponentLicenseRow(
                                 rs.getLong("COMPONENT_ID"),
@@ -934,17 +940,21 @@ final class BomImportDao {
                 .list();
     }
 
-    void deleteComponentLicenses(Collection<Long> ids) throws InterruptedException {
-        inBatches(ids, batch -> {
+    void deleteComponentLicenses(Collection<ComponentLicenseKey> keys) throws InterruptedException {
+        inBatches(keys, batch -> {
             handle.createUpdate(/* language=SQL */ """
                 DELETE
                   FROM "COMPONENTLICENSES"
-                 WHERE "ID" = ANY(:ids)
+                 WHERE ("COMPONENT_ID", "ORDINALITY") IN (
+                   SELECT *
+                     FROM UNNEST(:componentIds, :ordinalities)
+                 )
                 """)
                     .define(
                             ATTRIBUTE_QUERY_NAME,
                             "%s#deleteComponentLicenses".formatted(getClass().getSimpleName()))
-                    .bindArray("ids", Long.class, batch)
+                    .bindArray("componentIds", Long.class, columnValues(batch, ComponentLicenseKey::componentId))
+                    .bindArray("ordinalities", Long.class, columnValues(batch, ComponentLicenseKey::ordinality))
                     .execute();
         });
     }

@@ -56,6 +56,7 @@ import org.dependencytrack.model.Project;
 import org.dependencytrack.model.ProjectCollectionLogic;
 import org.dependencytrack.model.ProjectMetadata;
 import org.dependencytrack.model.RepositoryType;
+import org.dependencytrack.model.Scope;
 import org.dependencytrack.model.ServiceComponent;
 import org.dependencytrack.model.Tag;
 import org.dependencytrack.model.ViolationAnalysis;
@@ -64,6 +65,8 @@ import org.dependencytrack.model.ViolationAnalysisState;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.notification.NotificationScope;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao.AnalysisTrail;
 import org.dependencytrack.persistence.jdbi.MetricsTestDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao.ProjectPropertyRow;
@@ -122,6 +125,7 @@ import static org.dependencytrack.notification.NotificationTestUtil.getNotificat
 import static org.dependencytrack.notification.proto.v1.Group.GROUP_PROJECT_CREATED;
 import static org.dependencytrack.notification.proto.v1.Level.LEVEL_INFORMATIONAL;
 import static org.dependencytrack.notification.proto.v1.Scope.SCOPE_PORTFOLIO;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 import static org.hamcrest.Matchers.equalTo;
@@ -3741,10 +3745,13 @@ class ProjectResourceTest extends ResourceTest {
         metadataAuthor.setName("metadataAuthor");
         final var metadataSupplier = new OrganizationalEntity();
         metadataSupplier.setName("metadataSupplier");
+        final var metadataManufacturer = new OrganizationalEntity();
+        metadataManufacturer.setName("metadataManufacturer");
         final var metadata = new ProjectMetadata();
         metadata.setProject(project);
         metadata.setAuthors(List.of(metadataAuthor));
         metadata.setSupplier(metadataSupplier);
+        metadata.setManufacturer(metadataManufacturer);
         qm.persist(metadata);
 
         final var componentSupplier = new OrganizationalEntity();
@@ -3756,6 +3763,7 @@ class ProjectResourceTest extends ResourceTest {
         componentA.setVersion("2.0.0");
         componentA.setSwidTagId("swidTagId");
         componentA.setSupplier(componentSupplier);
+        componentA.setScope(Scope.REQUIRED);
         qm.persist(componentA);
 
         final var componentOccurrence = new ComponentOccurrence();
@@ -3778,6 +3786,7 @@ class ProjectResourceTest extends ResourceTest {
         componentB.setProject(project);
         componentB.setName("acme-lib-b");
         componentB.setVersion("2.1.0");
+        componentB.setParent(componentA);
         qm.persist(componentB);
 
         final var service = new ServiceComponent();
@@ -3792,6 +3801,7 @@ class ProjectResourceTest extends ResourceTest {
                 .toString());
         componentA.setDirectDependencies(Mappers.jsonMapper()
                 .createArrayNode()
+                .add(Mappers.jsonMapper().createObjectNode().put("uuid", "61503628-d2a2-447b-b99c-701b9d492cbd"))
                 .add(new ComponentIdentity(componentB).toJSON())
                 .toString());
 
@@ -3802,13 +3812,14 @@ class ProjectResourceTest extends ResourceTest {
 
         qm.addVulnerability(vuln, componentA, "internal");
 
-        final long analysisId = qm.makeAnalysis(new MakeAnalysisCommand(componentA, vuln)
-                .withState(AnalysisState.NOT_AFFECTED)
-                .withJustification(AnalysisJustification.REQUIRES_ENVIRONMENT)
-                .withResponse(AnalysisResponse.WILL_NOT_FIX)
-                .withDetails("details")
-                .withCommenter("commenter")
-                .withComment("comment"));
+        final long analysisId = inJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(componentA.getId(), vuln.getId())
+                        .withState(AnalysisState.NOT_AFFECTED)
+                        .withJustification(AnalysisJustification.REQUIRES_ENVIRONMENT)
+                        .withResponse(AnalysisResponse.WILL_NOT_FIX)
+                        .withDetails("details")
+                        .withCommenter("commenter")
+                        .withComment("comment")));
 
         final VulnPolicyIdentityRow vulnPolicy = withJdbiHandle(handle -> {
             final var policyAnalysis = new VulnerabilityPolicyAnalysis();
@@ -3910,7 +3921,8 @@ class ProjectResourceTest extends ResourceTest {
                             "uuid": "${json-unit.matches:notSourceComponentUuid}",
                             "name": "acme-lib-a",
                             "version": "2.0.0",
-                            "swidTagId":"swidTagId"
+                            "swidTagId":"swidTagId",
+                            "scope": "REQUIRED"
                           }
                         ]
                         """);
@@ -3928,6 +3940,8 @@ class ProjectResourceTest extends ResourceTest {
                 .satisfiesExactly(contact -> assertThat(contact.getName()).isEqualTo("metadataAuthor"));
         assertThat(clonedMetadata.getSupplier())
                 .satisfies(entity -> assertThat(entity.getName()).isEqualTo("metadataSupplier"));
+        assertThat(clonedMetadata.getManufacturer())
+                .satisfies(entity -> assertThat(entity.getName()).isEqualTo("metadataManufacturer"));
 
         assertThat(qm.getAllComponents(clonedProject))
                 .satisfiesExactlyInAnyOrder(
@@ -3936,6 +3950,7 @@ class ProjectResourceTest extends ResourceTest {
                             assertThat(clonedComponent.getName()).isEqualTo("acme-lib-a");
                             assertThat(clonedComponent.getVersion()).isEqualTo("2.0.0");
                             assertThat(clonedComponent.getSwidTagId()).isEqualTo("swidTagId");
+                            assertThat(clonedComponent.getScope()).isEqualTo(Scope.REQUIRED);
                             assertThat(clonedComponent.getSupplier()).isNotNull();
                             assertThat(clonedComponent.getSupplier().getName()).isEqualTo("componentSupplier");
                             assertThatJson(clonedComponent.getDirectDependencies())
@@ -3944,6 +3959,9 @@ class ProjectResourceTest extends ResourceTest {
                                             not(equalTo(componentB.getUuid().toString())))
                                     .isEqualTo(/* language=JSON */ """
                                     [
+                                      {
+                                        "uuid": "61503628-d2a2-447b-b99c-701b9d492cbd"
+                                      },
                                       {
                                         "objectType": "COMPONENT",
                                         "uuid": "${json-unit.matches:notSourceComponentUuid}",
@@ -3975,23 +3993,38 @@ class ProjectResourceTest extends ResourceTest {
                                                     row.vulnerability().getId())
                                             .isEqualTo(vuln.getId()));
 
-                            assertThat(qm.getAnalysis(clonedComponent, vuln)).satisfies(clonedAnalysis -> {
-                                assertThat(clonedAnalysis.getId()).isNotEqualTo(analysisId);
-                                assertThat(clonedAnalysis.getAnalysisState()).isEqualTo(AnalysisState.NOT_AFFECTED);
-                                assertThat(clonedAnalysis.getAnalysisJustification())
+                            final AnalysisTrail clonedAnalysis =
+                                    withJdbiHandle(handle -> handle.attach(FindingAnalysisDao.class)
+                                            .getTrail(clonedComponent.getId(), vuln.getId()));
+                            assertThat(clonedAnalysis).satisfies(analysis -> {
+                                assertThat(analysis.state()).isEqualTo(AnalysisState.NOT_AFFECTED);
+                                assertThat(analysis.justification())
                                         .isEqualTo(AnalysisJustification.REQUIRES_ENVIRONMENT);
-                                assertThat(clonedAnalysis.getAnalysisResponse())
-                                        .isEqualTo(AnalysisResponse.WILL_NOT_FIX);
-                                assertThat(clonedAnalysis.getAnalysisDetails()).isEqualTo("details");
-                                assertThat(clonedAnalysis.isSuppressed()).isFalse();
-                                assertThat(clonedAnalysis.getVulnerabilityPolicyId())
-                                        .isNotNull();
+                                assertThat(analysis.response()).isEqualTo(AnalysisResponse.WILL_NOT_FIX);
+                                assertThat(analysis.details()).isEqualTo("details");
+                                assertThat(analysis.suppressed()).isFalse();
                             });
+
+                            final Long clonedVulnPolicyId = withJdbiHandle(handle -> handle.createQuery("""
+                                            SELECT "VULNERABILITY_POLICY_ID"
+                                              FROM "ANALYSIS"
+                                             WHERE "COMPONENT_ID" = :componentId
+                                               AND "VULNERABILITY_ID" = :vulnId
+                                            """)
+                                    .bind("componentId", clonedComponent.getId())
+                                    .bind("vulnId", vuln.getId())
+                                    .mapTo(Long.class)
+                                    .one());
+                            assertThat(clonedVulnPolicyId).isNotNull();
                         },
                         clonedComponent -> {
                             assertThat(clonedComponent.getUuid()).isNotEqualTo(componentA.getUuid());
                             assertThat(clonedComponent.getName()).isEqualTo("acme-lib-b");
                             assertThat(clonedComponent.getVersion()).isEqualTo("2.1.0");
+                            assertThat(clonedComponent.getParent()).satisfies(clonedParent -> {
+                                assertThat(clonedParent.getName()).isEqualTo("acme-lib-a");
+                                assertThat(clonedParent.getProject().getId()).isEqualTo(clonedProject.getId());
+                            });
 
                             assertThat(qm.getAllPolicyViolations(clonedComponent))
                                     .satisfiesExactly(clonedViolation -> {

@@ -17,9 +17,13 @@
 
 DEFAULT_BASE_REF := $(shell git rev-parse --verify --quiet upstream/main >/dev/null 2>&1 && echo upstream/main || echo origin/main)
 BASE_REF ?= $(DEFAULT_BASE_REF)
+BUF_DOCKER := docker run --rm --user "$(shell id -u):$(shell id -g)" -e BUF_CACHE_DIR=/tmp/buf-cache -v "$(CURDIR):/workspace" -w /workspace
 BUF_FORMAT_FLAGS := --exclude-path support/cyclonedx-proto/src/main/proto/org/cyclonedx/v1_7/cyclonedx.proto
+BUF_IMAGE := bufbuild/buf:1.75.0@sha256:adf82c7170be6629ec81dc907921ac1699407cd11c4f7fd7521b13c74152f849
 MIGRATION_DIR := migration/src/main/resources/org/dependencytrack/migration
 DEX_MIGRATION_DIR := dex/engine-migration/src/main/resources/org/dependencytrack/dex/engine/migration
+LYCHEE_IMAGE := lycheeverse/lychee:0.24.2@sha256:e2d19e57cf6ab037026f20b8e449a1f30d9d7f81eef4194763aab2eab20bd28d
+OASDIFF_IMAGE := tufin/oasdiff:v1.37.0@sha256:ff02af37a254b5199b9d72e7bba93dae5837a9119d59459168d1398893b47aea
 SPECTRAL_IMAGE := stoplight/spectral:6.16.3@sha256:a07aa4455367b9501b574423b684ab0ef3ee42556089013583318ec015249050
 SQUAWK_IMAGE := ghcr.io/sbdchd/squawk:2.63.0@sha256:e3b8e534994ad714ec3ca1017f7e80ecb8f8a15b161b8c6eb25303eced5da3ab
 
@@ -44,6 +48,10 @@ build:
 	$(MVND) $(MVN_FLAGS) -Pquick package
 .PHONY: build
 
+build-tests:
+	$(MVND) $(MVN_FLAGS) -DskipTests -Denforcer.skip -Dspotless.check.skip -Dcyclonedx.skip package
+.PHONY: build-tests
+
 build-dist:
 	$(MVND) $(MVN_FLAGS) -Pdist,quick package
 .PHONY: build-dist
@@ -61,14 +69,6 @@ build-v4-migrator-image: build
 		-f support/v4-migrator/src/main/docker/Dockerfile \
 		support/v4-migrator
 .PHONY: build-v4-migrator-image
-
-datanucleus-enhance:
-	$(MVND) $(MVN_FLAGS) \
-		-Pquick \
-		-Dresolve.skip \
-		-pl alpine/alpine-model,apiserver \
-		process-classes
-.PHONY: datanucleus-enhance
 
 install:
 	$(MVND) $(MVN_FLAGS) -Pquick install
@@ -108,6 +108,13 @@ lint-migrations:
 		lint $$changed
 .PHONY: lint-migrations
 
+lint-docs:
+	git ls-files -z --cached --others --exclude-standard '*.md' \
+		| xargs -0 sh -c 'for f; do [ -e "$$f" ] && printf "%s\0" "$$f"; done' sh \
+		| xargs -0 docker run --rm -v "$(CURDIR):/work:ro" -w /work $(LYCHEE_IMAGE) \
+			--offline --include-fragments --no-progress
+.PHONY: lint-docs
+
 lint-dex-migration:
 	@$(MAKE) lint-migrations MIGRATION_DIR="$(DEX_MIGRATION_DIR)"
 .PHONY: lint-dex-migration
@@ -128,16 +135,38 @@ lint-openapi:
 		src/main/openapi/openapi.yaml
 .PHONY: lint-openapi
 
+lint-openapi-breaking:
+	@base_commit=$$(git merge-base "$(BASE_REF)" HEAD) || exit 1; \
+	base=$$(mktemp -d); \
+	trap 'rm -rf "$$base"' EXIT; \
+	git archive "$$base_commit" api/src/main/openapi | tar -x -C "$$base" || exit 1; \
+	docker run --rm \
+		-v "$$base/api/src/main/openapi:/base:ro" \
+		-v "$(CURDIR)/api/src/main/openapi:/revision:ro" \
+		$(OASDIFF_IMAGE) breaking \
+		--fail-on ERR \
+		/base/openapi.yaml \
+		/revision/openapi.yaml
+.PHONY: lint-openapi-breaking
+
 lint-proto:
-	buf lint
-	buf format --diff --exit-code $(BUF_FORMAT_FLAGS)
+	$(BUF_DOCKER) $(BUF_IMAGE) lint
+	$(BUF_DOCKER) $(BUF_IMAGE) format --diff --exit-code $(BUF_FORMAT_FLAGS)
 .PHONY: lint-proto
 
+lint-proto-breaking:
+	@base_commit=$$(git merge-base "$(BASE_REF)" HEAD) || exit 1; \
+	against=$$(mktemp -d); \
+	trap 'rm -rf "$$against"' EXIT; \
+	git archive "$$base_commit" buf.yaml ':(glob)**/*.proto' | tar -x -C "$$against" || exit 1; \
+	$(BUF_DOCKER) -v "$$against:/against:ro" $(BUF_IMAGE) breaking --against /against
+.PHONY: lint-proto-breaking
+
 format-proto:
-	buf format --write $(BUF_FORMAT_FLAGS)
+	$(BUF_DOCKER) $(BUF_IMAGE) format --write $(BUF_FORMAT_FLAGS)
 .PHONY: format-proto
 
-lint: lint-java lint-migrations lint-dex-migration lint-openapi lint-proto
+lint: lint-java lint-docs lint-migrations lint-dex-migration lint-openapi lint-openapi-breaking lint-proto lint-proto-breaking
 .PHONY: lint
 
 test:
@@ -145,6 +174,7 @@ test:
 .PHONY: test
 
 test-single:
+	@rm -rf "$(MODULE)/target/surefire-reports"
 	$(MVND) $(MVN_FLAGS) test \
 		$(MVN_NO_BUILDCACHE) \
 		-Dspotless.check.skip \
@@ -152,7 +182,16 @@ test-single:
 		-pl "$(MODULE)" \
 		-am \
 		-Dtest="$(TEST)"
+	@if ! ls "$(MODULE)"/target/surefire-reports/TEST-*.xml >/dev/null 2>&1; then \
+		echo "No tests in $(MODULE) matched TEST=$(TEST)"; \
+		exit 1; \
+	fi
 .PHONY: test-single
+
+test-architecture:
+	@$(MAKE) test-single MODULE=apiserver TEST='*ArchitectureTest' \
+		MVN_FLAGS='$(MVN_FLAGS) $(if $(UPDATE_STORE),-Darchunit.freeze.store.default.allowStoreUpdate=true)'
+.PHONY: test-architecture
 
 new-migration:
 	@if [ -z "$(NAME)" ]; then \

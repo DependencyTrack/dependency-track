@@ -48,14 +48,6 @@ sealed interface WorkflowCommand {
 
     record ContinueRunAsNewCommand(int eventId, @Nullable Payload argument) implements WorkflowCommand {}
 
-    record RecordSideEffectResultCommand(
-            String name, int eventId, @Nullable Payload result) implements WorkflowCommand {
-
-        public RecordSideEffectResultCommand {
-            requireNonNull(name, "name must not be null");
-        }
-    }
-
     record CreateActivityTaskCommand(
             int eventId,
             String name,

@@ -24,7 +24,6 @@ import org.dependencytrack.PersistenceCapableTest;
 import org.dependencytrack.epss.Epss;
 import org.dependencytrack.epss.EpssDao;
 import org.dependencytrack.kevdatasource.api.KevAssertion;
-import org.dependencytrack.model.Analysis;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Classifier;
 import org.dependencytrack.model.Component;
@@ -45,9 +44,11 @@ import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.VulnerabilityKey;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.command.MakeViolationAnalysisCommand;
+import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.KevDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao;
 import org.dependencytrack.persistence.jdbi.ProjectPropertyDao.ProjectPropertyRow;
+import org.dependencytrack.persistence.jdbi.ViolationAnalysisDao;
 import org.dependencytrack.persistence.jdbi.VulnerabilityAliasDao;
 import org.dependencytrack.pkgmetadata.PackageArtifactMetadata;
 import org.dependencytrack.pkgmetadata.PackageArtifactMetadataDao;
@@ -2588,6 +2589,98 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
     }
 
     @Test
+    void shouldUseLatestBomImportForBomGenerated() throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                """
+                project.metadata.bom_generated == timestamp("1970-01-01T00:00:02Z")
+                """,
+                PolicyViolation.Type.OPERATIONAL);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        qm.persist(component);
+
+        useJdbiHandle(handle -> handle.createUpdate(/* language=SQL */ """
+                        INSERT INTO "BOM" ("GENERATED", "IMPORTED", "PROJECT_ID", "UUID")
+                        VALUES (:generated1, NOW() - INTERVAL '1 hour', :projectId, GEN_RANDOM_UUID())
+                             , (:generated2, NOW(), :projectId, GEN_RANDOM_UUID())
+                        """)
+                .bind("generated1", new Date(3000))
+                .bind("generated2", new Date(2000))
+                .bind("projectId", project.getId())
+                .execute());
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+        assertThat(qm.getAllPolicyViolations(component)).hasSize(1);
+    }
+
+    @Test
+    void shouldEvaluateBomMetadataWhenProjectHasNoBomImport() throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                """
+                !has(project.metadata.bom_generated)
+                  && !project.metadata.tools.components.exists(tool, tool.name == "toolName")
+                """,
+                PolicyViolation.Type.OPERATIONAL);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        qm.persist(component);
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+        assertThat(qm.getAllPolicyViolations(component)).hasSize(1);
+    }
+
+    @Test
+    void shouldLoadVulnsWhenOnlyTheirCountIsAccessed() throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                """
+                size(vulns) > 0
+                """,
+                PolicyViolation.Type.SECURITY);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "internal");
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+        assertThat(qm.getAllPolicyViolations(component)).hasSize(1);
+    }
+
+    @Test
     void testEvaluateProjectWhenProjectDoesNotExist() throws Exception {
         assertThatNoException().isThrownBy(() -> new CelPolicyEngine().evaluateProject(UUID.randomUUID()));
     }
@@ -2773,10 +2866,11 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
         violationB.setTimestamp(Date.from(Instant.EPOCH));
         violationB.setType(PolicyViolation.Type.OPERATIONAL);
         qm.persist(violationB);
-        qm.makeViolationAnalysis(new MakeViolationAnalysisCommand(component, violationB)
-                .withState(ViolationAnalysisState.REJECTED)
-                .withCommenter("commenter")
-                .withComment("comment"));
+        useJdbiTransaction(handle -> handle.attach(ViolationAnalysisDao.class)
+                .makeAnalysis(new MakeViolationAnalysisCommand(component.getId(), violationB.getId())
+                        .withState(ViolationAnalysisState.REJECTED)
+                        .withCommenter("commenter")
+                        .withComment("comment")));
 
         new CelPolicyEngine().evaluateProject(project.getUuid());
         assertThat(qm.getAllPolicyViolations(project))
@@ -3215,9 +3309,10 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
         qm.addVulnerability(vuln, componentUnsuppressed, "internal");
         qm.addVulnerability(vuln, componentSuppressed, "internal");
 
-        qm.makeAnalysis(new MakeAnalysisCommand(componentSuppressed, vuln)
-                .withState(AnalysisState.FALSE_POSITIVE)
-                .withSuppress(true));
+        useJdbiTransaction(handle -> handle.attach(FindingAnalysisDao.class)
+                .makeAnalysis(new MakeAnalysisCommand(componentSuppressed.getId(), vuln.getId())
+                        .withState(AnalysisState.FALSE_POSITIVE)
+                        .withSuppress(true)));
 
         new CelPolicyEngine().evaluateProject(project.getUuid());
 
@@ -3260,12 +3355,27 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
         qm.addVulnerability(vuln, componentWithoutOverride, "internal");
         qm.addVulnerability(vuln, componentWithOverride, "internal");
 
-        final var analysis = new Analysis();
-        analysis.setComponent(componentWithOverride);
-        analysis.setVulnerability(vuln);
-        analysis.setAnalysisState(AnalysisState.EXPLOITABLE);
-        analysis.setSeverity(Severity.HIGH);
-        qm.persist(analysis);
+        useJdbiHandle(handle -> handle.createUpdate("""
+                                INSERT INTO "ANALYSIS" (
+                                  "PROJECT_ID"
+                                , "COMPONENT_ID"
+                                , "VULNERABILITY_ID"
+                                , "STATE"
+                                , "SUPPRESSED"
+                                , "SEVERITY"
+                                )
+                                SELECT "PROJECT_ID"
+                                     , "ID"
+                                     , :vulnId
+                                     , 'EXPLOITABLE'
+                                     , FALSE
+                                     , 'HIGH'
+                                  FROM "COMPONENT"
+                                 WHERE "ID" = :componentId
+                                """)
+                .bind("componentId", componentWithOverride.getId())
+                .bind("vulnId", vuln.getId())
+                .execute());
 
         new CelPolicyEngine().evaluateProject(project.getUuid());
 
@@ -3324,19 +3434,41 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
         qm.addVulnerability(vuln, componentWithoutOverride, "internal");
         qm.addVulnerability(vuln, componentWithOverride, "internal");
 
-        final var analysis = new Analysis();
-        analysis.setComponent(componentWithOverride);
-        analysis.setVulnerability(vuln);
-        analysis.setAnalysisState(AnalysisState.EXPLOITABLE);
-        analysis.setCvssV2Score(BigDecimal.valueOf(1.0));
-        analysis.setCvssV2Vector("cvssV2VectorOverride");
-        analysis.setCvssV3Score(BigDecimal.valueOf(1.0));
-        analysis.setCvssV3Vector("cvssV3VectorOverride");
-        analysis.setCvssV4Score(BigDecimal.valueOf(1.0));
-        analysis.setCvssV4Vector("cvssV4VectorOverride");
-        analysis.setOwaspScore(BigDecimal.valueOf(1.0));
-        analysis.setOwaspVector("owaspVectorOverride");
-        qm.persist(analysis);
+        useJdbiHandle(handle -> handle.createUpdate("""
+                                INSERT INTO "ANALYSIS" (
+                                  "PROJECT_ID"
+                                , "COMPONENT_ID"
+                                , "VULNERABILITY_ID"
+                                , "STATE"
+                                , "SUPPRESSED"
+                                , "CVSSV2SCORE"
+                                , "CVSSV2VECTOR"
+                                , "CVSSV3SCORE"
+                                , "CVSSV3VECTOR"
+                                , "CVSSV4SCORE"
+                                , "CVSSV4VECTOR"
+                                , "OWASPSCORE"
+                                , "OWASPVECTOR"
+                                )
+                                SELECT "PROJECT_ID"
+                                     , "ID"
+                                     , :vulnId
+                                     , 'EXPLOITABLE'
+                                     , FALSE
+                                     , 1.0
+                                     , 'cvssV2VectorOverride'
+                                     , 1.0
+                                     , 'cvssV3VectorOverride'
+                                     , 1.0
+                                     , 'cvssV4VectorOverride'
+                                     , 1.0
+                                     , 'owaspVectorOverride'
+                                  FROM "COMPONENT"
+                                 WHERE "ID" = :componentId
+                                """)
+                .bind("componentId", componentWithOverride.getId())
+                .bind("vulnId", vuln.getId())
+                .execute());
 
         new CelPolicyEngine().evaluateProject(project.getUuid());
 
@@ -3385,5 +3517,55 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
 
         assertThat(qm.getAllPolicyViolations(projectUntagged)).hasSize(1);
         assertThat(qm.getAllPolicyViolations(projectTagged)).isEmpty();
+    }
+
+    @Test
+    void testEvaluateProjectWithPolicyLimitedToLatestProjectVersion() throws Exception {
+        final Policy policy =
+                qm.createPolicy("latest-only-policy", Policy.Operator.ANY, Policy.ViolationState.FAIL, true);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                """
+                component.name == "acme-lib"
+                """,
+                PolicyViolation.Type.OPERATIONAL);
+
+        final var projectV1 = new Project();
+        projectV1.setName("acme-app");
+        projectV1.setVersion("1.0.0");
+        projectV1.setIsLatest(true);
+        qm.persist(projectV1);
+        final var componentV1 = new Component();
+        componentV1.setProject(projectV1);
+        componentV1.setName("acme-lib");
+        qm.persist(componentV1);
+
+        new CelPolicyEngine().evaluateProject(projectV1.getUuid());
+        assertThat(qm.getAllPolicyViolations(projectV1)).hasSize(1);
+
+        final var projectV2 = new Project();
+        projectV2.setName("acme-app");
+        projectV2.setVersion("2.0.0");
+        projectV2.setIsLatest(false);
+        qm.persist(projectV2);
+        final var componentV2 = new Component();
+        componentV2.setProject(projectV2);
+        componentV2.setName("acme-lib");
+        qm.persist(componentV2);
+
+        new CelPolicyEngine().evaluateProject(projectV2.getUuid());
+        assertThat(qm.getAllPolicyViolations(projectV2)).isEmpty();
+
+        projectV1.setIsLatest(false);
+        qm.persist(projectV1);
+        projectV2.setIsLatest(true);
+        qm.persist(projectV2);
+
+        new CelPolicyEngine().evaluateProject(projectV1.getUuid());
+        new CelPolicyEngine().evaluateProject(projectV2.getUuid());
+        assertThat(qm.getAllPolicyViolations(projectV1)).isEmpty();
+        assertThat(qm.getAllPolicyViolations(projectV2)).hasSize(1);
     }
 }

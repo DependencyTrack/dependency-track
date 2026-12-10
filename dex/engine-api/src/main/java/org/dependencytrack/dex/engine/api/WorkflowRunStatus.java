@@ -32,7 +32,7 @@ import static org.dependencytrack.dex.proto.common.v1.WorkflowRunStatus.WORKFLOW
 public enum WorkflowRunStatus {
     CREATED(1, 3), // 0
     RUNNING(2, 3, 4, 5), // 1
-    SUSPENDED(1, 3), // 2
+    SUSPENDED(1, 3, 4, 5), // 2
     CANCELLED, // 3
     COMPLETED, // 4
     FAILED; // 5

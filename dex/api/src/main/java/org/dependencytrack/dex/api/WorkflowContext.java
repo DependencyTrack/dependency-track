@@ -19,7 +19,6 @@
 package org.dependencytrack.dex.api;
 
 import org.dependencytrack.dex.api.failure.CancellationFailureException;
-import org.dependencytrack.dex.api.failure.SideEffectFailureException;
 import org.dependencytrack.dex.api.payload.PayloadConverter;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -28,10 +27,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
-import java.util.function.Supplier;
-
-import static org.dependencytrack.dex.api.payload.PayloadConverters.voidConverter;
 
 /**
  * Context available to {@link Workflow}s.
@@ -109,35 +104,6 @@ public interface WorkflowContext<A extends @Nullable Object> {
     void setStatus(@Nullable String status);
 
     /**
-     * Execute a side effect and record its result in the event history.
-     * <p>
-     * Calling {@link Awaitable#await()} on the {@link Awaitable} returned by this method
-     * will throw an {@link SideEffectFailureException} if the side effect failed.
-     *
-     * @param name               Name of the side effect. Purely descriptive to make it recognizable in the history.
-     * @param argument           Argument to pass to {@code function}.
-     * @param resultConverter    {@link PayloadConverter} to use for the side effect's result.
-     * @param function The side effect to execute.
-     * @param <SA>               Type of the side effect's argument.
-     * @param <SR>               Type of the side effect's result.
-     * @return An {@link Awaitable} wrapping the side effect's result, if any.
-     */
-    <SA, SR> Awaitable<SR> executeSideEffect(
-            String name, @Nullable SA argument, PayloadConverter<SR> resultConverter, Function<SA, SR> function);
-
-    default <SR> Awaitable<SR> executeSideEffect(
-            String name, PayloadConverter<SR> resultConverter, Supplier<SR> supplier) {
-        return executeSideEffect(name, null, resultConverter, _ -> supplier.get());
-    }
-
-    default Awaitable<Void> executeSideEffect(String name, Runnable runnable) {
-        return executeSideEffect(name, null, voidConverter(), _ -> {
-            runnable.run();
-            return null;
-        });
-    }
-
-    /**
      * Wait for an external event.
      * <p>
      * Calling {@link Awaitable#await()} on the {@link Awaitable} returned by this method
@@ -157,6 +123,10 @@ public interface WorkflowContext<A extends @Nullable Object> {
      * Restart this workflow with a truncated history.
      * <p>
      * May be used to prevent the history from growing too large.
+     * <p>
+     * External events that arrived before the restart, but were not consumed via
+     * {@link #waitForExternalEvent(String, PayloadConverter, Duration)}, are discarded.
+     * The restarted workflow does not receive them.
      *
      * @param options Options for the restarted workflow.
      */

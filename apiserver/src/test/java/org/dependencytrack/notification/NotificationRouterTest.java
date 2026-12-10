@@ -37,6 +37,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -399,6 +400,25 @@ class NotificationRouterTest extends PersistenceCapableTest {
             final Notification notification = TestNotificationFactory.createNewVulnerabilityTestNotification();
 
             assertThat(router.route(List.of(notification))).isEmpty();
+        }
+
+        @ParameterizedTest
+        @CsvSource({"0.4, true", "0.6, false"})
+        void shouldFilterOnVulnerabilityEpssScore(double threshold, boolean shouldMatch) {
+            final var rule = new NotificationRule();
+            rule.setName("rule");
+            rule.setScope(NotificationScope.PORTFOLIO);
+            rule.setNotifyOn(Set.of(NotificationGroup.NEW_VULNERABILITY));
+            rule.setNotificationLevel(NotificationLevel.INFORMATIONAL);
+            rule.setEnabled(true);
+            rule.setTriggerType(NotificationTriggerType.EVENT);
+            rule.setFilterExpression(
+                    "has(subject.vulnerability.epss_score) && subject.vulnerability.epss_score >= " + threshold);
+            qm.persist(rule);
+
+            final Notification notification = TestNotificationFactory.createNewVulnerabilityTestNotification();
+
+            assertThat(router.route(List.of(notification))).hasSize(shouldMatch ? 1 : 0);
         }
 
         @Test

@@ -21,7 +21,6 @@ package org.dependencytrack.dex.api;
 import org.dependencytrack.dex.api.failure.ActivityFailureException;
 import org.dependencytrack.dex.api.failure.CancellationFailureException;
 import org.dependencytrack.dex.api.failure.ChildWorkflowFailureException;
-import org.dependencytrack.dex.api.failure.SideEffectFailureException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,7 +39,6 @@ public interface Awaitable<T extends @Nullable Object> {
      * @throws CancellationFailureException  When the awaitable was canceled before it could complete.
      * @throws ActivityFailureException      When awaiting an activity result, and the activity failed.
      * @throws ChildWorkflowFailureException When awaiting a child workflow result, and the workflow failed.
-     * @throws SideEffectFailureException    When awaiting a side effect result, and the side effect failed.
      */
     @Nullable
     T await();

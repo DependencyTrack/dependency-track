@@ -333,8 +333,6 @@ class DexEngineImplTest {
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
                         event -> assertThat(event.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.ACTIVITY_TASK_COMPLETED),
-                        event -> assertThat(event.getSubjectCase())
-                                .isEqualTo(WorkflowEvent.SubjectCase.ACTIVITY_TASK_CREATED),
                         event -> {
                             assertThat(event.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
                             assertThat(event.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
@@ -343,6 +341,77 @@ class DexEngineImplTest {
                         },
                         event -> assertThat(event.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
+    }
+
+    @Test
+    void shouldFailWorkflowRunOnNonDeterministicExecutionAfterReturning() {
+        final var executionCounter = new AtomicInteger(0);
+
+        registerWorkflow("test", (ctx, _) -> {
+            if (executionCounter.incrementAndGet() == 1) {
+                ctx.callActivity(
+                                "abc",
+                                ACTIVITY_TASK_QUEUE,
+                                null,
+                                voidConverter(),
+                                voidConverter(),
+                                RetryPolicy.ofDefault())
+                        .await();
+            } else {
+                ctx.callActivity(
+                        "def", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            }
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.requestRunCancellation(runId, "Stop it!");
+
+        awaitRunStatus(runId, WorkflowRunStatus.FAILED);
+
+        final List<WorkflowEvent> runCompletedEvents =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100)).items().stream()
+                        .map(WorkflowRunHistoryEntry::event)
+                        .filter(WorkflowEvent::hasRunCompleted)
+                        .toList();
+        assertThat(runCompletedEvents).satisfiesExactly(event -> {
+            assertThat(event.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
+            assertThat(event.getRunCompleted().getFailure().getMessage())
+                    .startsWith("Detected non-deterministic workflow execution");
+        });
+    }
+
+    @Test
+    void shouldFailSuspendedWorkflowRunOnNonDeterministicExecution() {
+        final var executionCounter = new AtomicInteger(0);
+
+        registerWorkflow("test", (ctx, _) -> {
+            final String activityName = executionCounter.incrementAndGet() == 1 ? "abc" : "def";
+            ctx.callActivity(
+                            activityName,
+                            ACTIVITY_TASK_QUEUE,
+                            null,
+                            voidConverter(),
+                            voidConverter(),
+                            RetryPolicy.ofDefault())
+                    .await();
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.requestRunSuspension(runId);
+
+        awaitRunStatus(runId, WorkflowRunStatus.FAILED);
     }
 
     @Test
@@ -393,6 +462,36 @@ class DexEngineImplTest {
                             assertThat(entry.getRunCompleted().hasResult()).isFalse();
                             assertThat(entry.getRunCompleted().getFailure().getMessage())
                                     .isEqualTo("Stop it!");
+                        },
+                        entry -> assertThat(entry.getSubjectCase())
+                                .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
+    }
+
+    @Test
+    void shouldCompleteRunWhenItReturnsBeforeCancellationTakesEffect() {
+        registerWorkflow("test", stringConverter(), stringConverter(), (_, _) -> "someResult");
+        registerWorkflowWorker("workflow-worker", 1);
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+        engine.requestRunCancellation(runId, "Stop it!");
+
+        engine.start();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+
+        final Stream<WorkflowEvent> historyEvents =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
+                        .map(WorkflowRunHistoryEntry::event);
+        assertThat(historyEvents)
+                .satisfiesExactly(
+                        entry -> assertThat(entry.getSubjectCase())
+                                .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
+                        entry -> assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CANCELED),
+                        entry -> {
+                            assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
+                            assertThat(entry.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_COMPLETED);
                         },
                         entry -> assertThat(entry.getSubjectCase())
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
@@ -578,6 +677,27 @@ class DexEngineImplTest {
     }
 
     @Test
+    void shouldNotCreateChildRunWhenParentRunIsCancelledInSameTask() {
+        registerWorkflow("parent", (ctx, _) -> {
+            ctx.callChildWorkflow("child", 1, null, WORKFLOW_TASK_QUEUE, null, null, voidConverter(), voidConverter())
+                    .await();
+            return null;
+        });
+        registerWorkflow("child", (_, _) -> null);
+        registerWorkflowWorker("workflow-worker", 2);
+
+        final UUID parentRunId = engine.createRun(new CreateWorkflowRunRequest<>("parent", 1));
+        engine.requestRunCancellation(parentRunId, "Stop it!");
+
+        engine.start();
+
+        awaitRunStatus(parentRunId, WorkflowRunStatus.CANCELLED);
+
+        assertThat(engine.countRuns(new CountWorkflowRunsRequest("child", null, 10)))
+                .isZero();
+    }
+
+    @Test
     void shouldCancelChildRunsRecursivelyWhenParentRunIsCancelled() {
         final var childRunIdReference = new AtomicReference<UUID>();
         final var grandChildRunIdReference = new AtomicReference<UUID>();
@@ -672,6 +792,68 @@ class DexEngineImplTest {
         engine.requestRunCancellation(runId, "someReason");
 
         awaitRunStatus(runId, WorkflowRunStatus.CANCELLED);
+    }
+
+    @Test
+    void shouldSuspendAndResumeRunRepeatedlyWhileActivityCompletes() {
+        final var activityReleased = new CountDownLatch(1);
+
+        registerWorkflow("test", (ctx, _) -> {
+            ctx.callActivity(
+                            "abc", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault())
+                    .await();
+            ctx.waitForExternalEvent("foo", voidConverter(), Duration.ofSeconds(30))
+                    .await();
+            return null;
+        });
+        registerActivity("abc", (_, _) -> {
+            assertThat(activityReleased.await(10, TimeUnit.SECONDS)).isTrue();
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        registerTaskWorker("activity-worker", 1);
+        engine.start();
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+        engine.requestRunSuspension(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+
+        activityReleased.countDown();
+        await("Activity completion to be recorded while suspended")
+                .atMost(Duration.ofSeconds(30))
+                .untilAsserted(() -> assertThat(
+                                engine
+                                        .listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100))
+                                        .items()
+                                        .stream()
+                                        .map(entry -> entry.event().getSubjectCase()))
+                        .contains(WorkflowEvent.SubjectCase.ACTIVITY_TASK_COMPLETED));
+
+        engine.requestRunResumption(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+        engine.requestRunSuspension(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+        engine.requestRunResumption(runId);
+        awaitRunStatus(runId, WorkflowRunStatus.RUNNING);
+
+        engine.sendExternalEvent(new ExternalEvent(runId, "foo", null)).join();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+    }
+
+    @Test
+    void shouldCompleteRunWhenItReturnsBeforeSuspensionTakesEffect() {
+        registerWorkflow("test", (_, _) -> null);
+        registerWorkflowWorker("workflow-worker", 1);
+
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
+        engine.requestRunSuspension(runId);
+
+        engine.start();
+
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED, Duration.ofSeconds(5));
     }
 
     @Test
@@ -1188,107 +1370,31 @@ class DexEngineImplTest {
                                 .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
     }
 
-    @Nested
-    class SideEffectTest {
+    @Test
+    void shouldRecordCommandsInEventIdOrder() {
+        registerWorkflow("test", (ctx, _) -> {
+            // Puts the commands below at IDs 14 to 16, where hash order and ID order differ.
+            for (int i = 0; i < 7; i++) {
+                ctx.createTimer("sleep-" + i, Duration.ofMillis(1)).await();
+            }
 
-        @Test
-        void shouldRecordSideEffectResult() {
-            final var sideEffectInvocationCounter = new AtomicInteger();
+            ctx.callActivity("a", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            ctx.callActivity("b", ACTIVITY_TASK_QUEUE, null, voidConverter(), voidConverter(), RetryPolicy.ofDefault());
+            return null;
+        });
+        registerWorkflowWorker("workflow-worker", 1);
+        engine.start();
 
-            registerWorkflow("test", (ctx, _) -> {
-                ctx.executeSideEffect("sideEffect", sideEffectInvocationCounter::incrementAndGet)
-                        .await();
+        final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
 
-                ctx.createTimer("sleep", Duration.ofMillis(10)).await();
-                return null;
-            });
-            registerWorkflowWorker("workflow-worker", 1);
-            engine.start();
+        awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
 
-            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
-
-            awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
-
-            assertThat(sideEffectInvocationCounter.get()).isEqualTo(1);
-
-            final Stream<WorkflowEvent> historyEvents =
-                    engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
-                            .map(WorkflowRunHistoryEntry::event);
-            assertThat(historyEvents)
-                    .satisfiesExactly(
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
-                            entry -> {
-                                assertThat(entry.getSubjectCase())
-                                        .isEqualTo(WorkflowEvent.SubjectCase.SIDE_EFFECT_EXECUTED);
-                                assertThat(entry.getSideEffectExecuted().getName())
-                                        .isEqualTo("sideEffect");
-                            },
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.TIMER_CREATED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.TIMER_ELAPSED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED),
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
-        }
-
-        @Test
-        void shouldNotAllowNestedSideEffects() {
-            registerWorkflow("test", (ctx, _) -> {
-                ctx.executeSideEffect(
-                                "outerSideEffect",
-                                () -> ctx.executeSideEffect("nestedSideEffect", () -> {})
-                                        .await())
-                        .await();
-                return null;
-            });
-            registerWorkflowWorker("workflow-worker", 1);
-            engine.start();
-
-            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
-
-            awaitRunStatus(runId, WorkflowRunStatus.FAILED);
-
-            final Stream<WorkflowEvent> historyEvents =
-                    engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId)).items().stream()
-                            .map(WorkflowRunHistoryEntry::event);
-            assertThat(historyEvents)
-                    .satisfiesExactly(
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_STARTED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_CREATED),
-                            entry ->
-                                    assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_STARTED),
-                            entry -> {
-                                assertThat(entry.getSubjectCase()).isEqualTo(WorkflowEvent.SubjectCase.RUN_COMPLETED);
-                                assertThat(entry.getRunCompleted().getStatus()).isEqualTo(WORKFLOW_RUN_STATUS_FAILED);
-                                assertThat(entry.getRunCompleted().getFailure().hasSideEffectFailureDetails())
-                                        .isTrue();
-                                assertThat(entry.getRunCompleted()
-                                                .getFailure()
-                                                .getCause()
-                                                .hasApplicationFailureDetails())
-                                        .isTrue();
-                                assertThat(entry.getRunCompleted()
-                                                .getFailure()
-                                                .getCause()
-                                                .getMessage())
-                                        .isEqualTo("Nested side effects are not allowed");
-                            },
-                            entry -> assertThat(entry.getSubjectCase())
-                                    .isEqualTo(WorkflowEvent.SubjectCase.WORKFLOW_TASK_COMPLETED));
-        }
+        final List<Integer> eventIds =
+                engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(100)).items().stream()
+                        .map(entry -> entry.event().getId())
+                        .filter(eventId -> eventId >= 0)
+                        .toList();
+        assertThat(eventIds).isSorted();
     }
 
     @Test
@@ -2028,6 +2134,46 @@ class DexEngineImplTest {
     class ContinueAsNewTest {
 
         @Test
+        void shouldCancelRunWhenCancellationArrivesInTaskThatContinuesAsNew() {
+            registerWorkflow("foo", stringConverter(), voidConverter(), (ctx, arg) -> {
+                if (arg == null) {
+                    ctx.continueAsNew(new ContinueAsNewOptions<String>().withArgument("next"));
+                }
+                return null;
+            });
+            registerWorkflowWorker("workflow-worker", 1);
+
+            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("foo", 1));
+            engine.requestRunCancellation(runId, "Stop it!");
+
+            engine.start();
+
+            awaitRunStatus(runId, WorkflowRunStatus.CANCELLED);
+        }
+
+        @Test
+        void shouldSuspendRunWhenSuspensionArrivesInTaskThatContinuesAsNew() {
+            registerWorkflow("foo", stringConverter(), voidConverter(), (ctx, arg) -> {
+                if (arg == null) {
+                    ctx.continueAsNew(new ContinueAsNewOptions<String>().withArgument("next"));
+                }
+                return null;
+            });
+            registerWorkflowWorker("workflow-worker", 1);
+
+            final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("foo", 1));
+            engine.requestRunSuspension(runId);
+
+            engine.start();
+
+            awaitRunStatus(runId, WorkflowRunStatus.SUSPENDED);
+
+            engine.requestRunResumption(runId);
+
+            awaitRunStatus(runId, WorkflowRunStatus.COMPLETED);
+        }
+
+        @Test
         void shouldContinueAsNew() {
             registerWorkflow("foo", stringConverter(), stringConverter(), (ctx, arg) -> {
                 final int iteration = Integer.parseInt(arg);
@@ -2528,8 +2674,8 @@ class DexEngineImplTest {
         @Test
         void shouldListRunHistory() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2554,18 +2700,16 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.nextPageToken()).isNotNull();
         }
 
         @Test
         void shouldListRunHistoryInDescOrder() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2583,8 +2727,7 @@ class DexEngineImplTest {
                             entry -> assertThat(entry.event().hasWorkflowTaskCompleted())
                                     .isTrue(),
                             entry -> assertThat(entry.event().hasRunCompleted()).isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.items())
                     .extracting(WorkflowRunHistoryEntry::sequenceNumber)
                     .isSortedAccordingTo(Comparator.reverseOrder());
@@ -2597,8 +2740,7 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
                             entry -> assertThat(entry.event().hasRunStarted()).isTrue());
             assertThat(historyPage.items())
                     .extracting(WorkflowRunHistoryEntry::sequenceNumber)
@@ -2610,8 +2752,8 @@ class DexEngineImplTest {
         @Test
         void shouldListRunHistoryFromSequenceNumber() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);
@@ -2637,18 +2779,16 @@ class DexEngineImplTest {
                     .withLimit(2));
             assertThat(historyPage.items())
                     .satisfiesExactly(
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue(),
-                            entry -> assertThat(entry.event().hasSideEffectExecuted())
-                                    .isTrue());
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue(),
+                            entry -> assertThat(entry.event().hasTimerCreated()).isTrue());
             assertThat(historyPage.nextPageToken()).isNotNull();
         }
 
         @Test
         void shouldListRunHistoryFromSequenceNumberInDescOrder() {
             registerWorkflow("foo", (ctx, _) -> {
-                ctx.executeSideEffect("a", () -> {}).await();
-                ctx.executeSideEffect("b", () -> {}).await();
+                ctx.createTimer("a", Duration.ofMinutes(5));
+                ctx.createTimer("b", Duration.ofMinutes(5));
                 return null;
             });
             registerWorkflowWorker("workflow-worker", 1);

@@ -87,6 +87,51 @@ public interface BomDao extends SqlObject {
     @RegisterConstructorMapper(ProjectDao.OriginalBomFileMetadataRow.class)
     List<ProjectDao.OriginalBomFileMetadataRow> clearOlderOriginalFileMetadata(@Bind long boundaryBomId);
 
+    @SqlQuery("""
+            UPDATE "BOM" AS bom
+               SET "ORIGINAL_FILE_METADATA" = NULL
+              FROM (
+                SELECT expired."ID"
+                     , expired."ORIGINAL_FILE_METADATA"
+                     , "PROJECT"."UUID" AS "PROJECT_UUID"
+                  FROM "BOM" AS expired
+                 INNER JOIN "PROJECT"
+                    ON "PROJECT"."ID" = expired."PROJECT_ID"
+                 WHERE expired."ORIGINAL_FILE_METADATA" IS NOT NULL
+                   AND expired."IMPORTED" <= :cutoff
+                   AND EXISTS (
+                         SELECT 1
+                           FROM "BOM" AS newer
+                          WHERE newer."PROJECT_ID" = expired."PROJECT_ID"
+                            AND newer."ORIGINAL_FILE_METADATA" IS NOT NULL
+                            AND (newer."IMPORTED", newer."ID") > (expired."IMPORTED", expired."ID")
+                       )
+                   AND NOT EXISTS (
+                         SELECT 1
+                           FROM "BOM" AS kept
+                          WHERE kept."PROJECT_ID" = expired."PROJECT_ID"
+                            AND kept."ID" <> expired."ID"
+                            AND kept."ORIGINAL_FILE_METADATA" = expired."ORIGINAL_FILE_METADATA"
+                            AND (kept."IMPORTED" > :cutoff
+                                 OR NOT EXISTS (
+                                      SELECT 1
+                                        FROM "BOM" AS newer
+                                       WHERE newer."PROJECT_ID" = kept."PROJECT_ID"
+                                         AND newer."ORIGINAL_FILE_METADATA" IS NOT NULL
+                                         AND (newer."IMPORTED", newer."ID") > (kept."IMPORTED", kept."ID")))
+                       )
+                 ORDER BY expired."ID"
+                 LIMIT :batchSize
+                   FOR UPDATE OF expired
+              ) AS old
+             WHERE bom."ID" = old."ID"
+            RETURNING old."PROJECT_UUID"
+                    , old."ORIGINAL_FILE_METADATA"
+            """)
+    @RegisterConstructorMapper(ProjectDao.OriginalBomFileMetadataRow.class)
+    List<ProjectDao.OriginalBomFileMetadataRow> clearExpiredOriginalFileMetadata(
+            @Bind Instant cutoff, @Bind int batchSize);
+
     record ProjectBomRow(
             long id,
             UUID uuid,

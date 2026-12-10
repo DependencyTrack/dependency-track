@@ -34,6 +34,7 @@ import org.dependencytrack.dex.engine.api.DexEngine;
 import org.dependencytrack.dex.engine.api.request.CreateWorkflowRunRequest;
 import org.dependencytrack.filestorage.api.FileStorage;
 import org.dependencytrack.filestorage.proto.v1.FileMetadata;
+import org.dependencytrack.model.BomRetentionPolicy;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.ComponentIdentity;
 import org.dependencytrack.model.ComponentOccurrence;
@@ -47,6 +48,7 @@ import org.dependencytrack.notification.NotificationModelConverter;
 import org.dependencytrack.persistence.QueryManager;
 import org.dependencytrack.persistence.jdbi.BomDao;
 import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
+import org.dependencytrack.persistence.jdbi.ConfigPropertyDao;
 import org.dependencytrack.persistence.jdbi.ProjectDao;
 import org.dependencytrack.persistence.jdbi.ProjectDao.OriginalBomFileMetadataRow;
 import org.dependencytrack.pkgmetadata.PackageMetadataResolutionDao;
@@ -98,6 +100,8 @@ import static org.dependencytrack.common.MdcKeys.MDC_PROJECT_VERSION;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_ANALYSIS_TRIGGER;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_BOM_UPLOAD_TOKEN;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_PROJECT_UUID;
+import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_ENABLED;
+import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_POLICY;
 import static org.dependencytrack.notification.api.NotificationFactory.createBomConsumedNotification;
 import static org.dependencytrack.notification.api.NotificationFactory.createBomProcessedNotification;
 import static org.dependencytrack.notification.api.NotificationFactory.createBomProcessingFailedNotification;
@@ -844,8 +848,12 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
     private void tryDeleteOlderRetainedBomFiles(long boundaryBomId) {
         final List<OriginalBomFileMetadataRow> clearedFiles;
         try {
-            clearedFiles = inJdbiTransaction(
-                    handle -> handle.attach(BomDao.class).clearOlderOriginalFileMetadata(boundaryBomId));
+            clearedFiles = inJdbiTransaction(handle -> {
+                if (!isImportCleanupActive(handle.attach(ConfigPropertyDao.class))) {
+                    return List.of();
+                }
+                return handle.attach(BomDao.class).clearOlderOriginalFileMetadata(boundaryBomId);
+            });
         } catch (RuntimeException e) {
             LOGGER.warn("Failed to clear older retained BOM files; Will retry with the next import", e);
             return;
@@ -857,6 +865,16 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 LOGGER.warn("Failed to delete older retained BOM file; Will need manual cleanup", e);
             }
         }
+    }
+
+    private boolean isImportCleanupActive(ConfigPropertyDao configPropertyDao) {
+        if (!configPropertyDao.isEnabled(BOM_ORIGINAL_RETENTION_ENABLED)) {
+            return true;
+        }
+        final String policy = configPropertyDao
+                .getOptionalValue(BOM_ORIGINAL_RETENTION_POLICY)
+                .orElseGet(BOM_ORIGINAL_RETENTION_POLICY::getDefaultPropertyValue);
+        return BomRetentionPolicy.valueOf(policy) != BomRetentionPolicy.AGE_BASED;
     }
 
     private void tryDeleteUncommittedRetainedBomFile(ProcessingContext ctx) {

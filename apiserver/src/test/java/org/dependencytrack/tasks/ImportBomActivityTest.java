@@ -28,6 +28,7 @@ import org.dependencytrack.filestorage.api.FileStorage;
 import org.dependencytrack.filestorage.memory.MemoryFileStorage;
 import org.dependencytrack.filestorage.proto.v1.FileMetadata;
 import org.dependencytrack.model.AnalysisState;
+import org.dependencytrack.model.BomRetentionPolicy;
 import org.dependencytrack.model.Classifier;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.ComponentOccurrence;
@@ -55,6 +56,7 @@ import org.jdbi.v3.core.mapper.reflect.ConstructorMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import jakarta.json.Json;
@@ -95,6 +97,8 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatExceptionOfType;
 import static org.awaitility.Awaitility.await;
 import static org.dependencytrack.model.ConfigPropertyConstants.ACCEPT_ARTIFACT_CYCLONEDX;
+import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_ENABLED;
+import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_POLICY;
 import static org.dependencytrack.model.ConfigPropertyConstants.INTERNAL_COMPONENTS_NAMES_REGEX;
 import static org.dependencytrack.notification.NotificationTestUtil.createCatchAllNotificationRule;
 import static org.dependencytrack.notification.NotificationTestUtil.getNotificationOutbox;
@@ -3092,6 +3096,34 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, null);
         assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true, LATEST_ONLY, true",
+        "false, LATEST_ONLY, true",
+        "false, AGE_BASED, true",
+        "true, AGE_BASED, false"
+    })
+    void shouldClearOlderRetainedBomFilesUnlessAgeBasedRetentionIsActive(
+            boolean retentionEnabled, BomRetentionPolicy policy, boolean expectCleared) throws Exception {
+        createConfigProperty(BOM_ORIGINAL_RETENTION_ENABLED, String.valueOf(retentionEnabled));
+        createConfigProperty(BOM_ORIGINAL_RETENTION_POLICY, policy.name());
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+
+        final FileMetadata firstBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildRetainedArg(project, firstBomFile));
+        final FileMetadata secondBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildRetainedArg(project, secondBomFile));
+
+        if (expectCleared) {
+            assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, secondBomFile.toByteArray());
+            assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));
+        } else {
+            assertThat(getOriginalFileMetadataOfBoms(project))
+                    .containsExactly(firstBomFile.toByteArray(), secondBomFile.toByteArray());
+            try (final var ignored = fileStorage.get(firstBomFile)) {}
+        }
     }
 
     private FileMetadata storeBomFile(final String testFileName) throws Exception {

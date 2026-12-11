@@ -20,7 +20,9 @@ package org.dependencytrack.parser.cyclonedx;
 
 import org.cyclonedx.Version;
 import org.cyclonedx.model.Hash;
+import org.cyclonedx.model.vulnerability.Vulnerability.Analysis;
 import org.dependencytrack.PersistenceCapableTest;
+import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Component;
 import org.dependencytrack.model.Finding;
 import org.dependencytrack.model.Project;
@@ -34,6 +36,7 @@ import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.util.List;
@@ -108,6 +111,21 @@ class ModelConverterTest extends PersistenceCapableTest {
                 ModelConverter.generateVulnerabilities(qm, CycloneDXExporter.Variant.VEX, project, findings);
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getId()).isEqualTo("INT-001");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "EXPLOITABLE, EXPLOITABLE",
+        "FALSE_POSITIVE, FALSE_POSITIVE",
+        "IN_TRIAGE, IN_TRIAGE",
+        "NOT_AFFECTED, NOT_AFFECTED",
+        "RESOLVED, RESOLVED",
+        "RESOLVED_WITH_PEDIGREE, RESOLVED"
+    })
+    void shouldConvertCdxAnalysisStateToDtAnalysisState(
+            final Analysis.State cdxState, final AnalysisState expectedState) {
+        assertThat(ModelConverter.convertCdxVulnAnalysisStateToDtAnalysisState(cdxState))
+                .isEqualTo(expectedState);
     }
 
     @Nested

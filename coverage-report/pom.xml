@@ -187,6 +187,12 @@
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
+            <artifactId>file-storage-provider-gcs</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.dependencytrack</groupId>
             <artifactId>file-storage-provider-s3</artifactId>
             <version>${project.version}</version>
             <scope>provided</scope>

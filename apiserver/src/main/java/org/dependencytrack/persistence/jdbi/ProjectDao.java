@@ -36,6 +36,7 @@ import org.dependencytrack.persistence.jdbi.command.CloneProjectCommand;
 import org.dependencytrack.persistence.jdbi.query.ListAllProjectsQuery;
 import org.dependencytrack.persistence.jdbi.query.ListProjectsConciseQuery;
 import org.dependencytrack.persistence.jdbi.query.ListProjectsQuery;
+import org.dependencytrack.persistence.jdbi.query.ProjectListFilter;
 import org.jdbi.v3.core.mapper.reflect.ColumnName;
 import org.jdbi.v3.core.statement.Query;
 import org.jdbi.v3.core.statement.UnableToExecuteStatementException;
@@ -739,10 +740,8 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
     }
 
     default Page<ListProjectsRowV2> listAllProjects(ListAllProjectsQuery query) {
-        if (query.parentUuid() != null && !Boolean.TRUE.equals(isAccessible(query.parentUuid()))) {
-            return Page.empty();
-        }
-        if (query.ancestorUuid() != null && !Boolean.TRUE.equals(isAccessible(query.ancestorUuid()))) {
+        final ProjectFilterConditions filterConditions = createFilterConditions(query.filter());
+        if (filterConditions == null) {
             return Page.empty();
         }
 
@@ -750,100 +749,8 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
                 getHandle().getConfig(PaginationConfig.class).getPageTokenEncoder();
         final var decodedPageToken = pageTokenEncoder.decode(query.pageToken(), ListAllProjectsQuery.PageToken.class);
 
-        final var whereConditions = new ArrayList<String>();
-        final var queryParams = new HashMap<String, Object>();
-        whereConditions.add("TRUE");
-
-        if (query.nameContains() != null) {
-            whereConditions.add("LOWER(\"PROJECT\".\"NAME\") LIKE ('%' || LOWER(:nameContains) || '%') ESCAPE '!'");
-            queryParams.put("nameContains", escapeLikePattern(query.nameContains()));
-        }
-        if (query.versionContains() != null) {
-            whereConditions.add(
-                    "LOWER(\"PROJECT\".\"VERSION\") LIKE ('%' || LOWER(:versionContains) || '%') ESCAPE '!'");
-            queryParams.put("versionContains", escapeLikePattern(query.versionContains()));
-        }
-        if (query.tags() != null && !query.tags().isEmpty()) {
-            for (int i = 0; i < query.tags().size(); i++) {
-                final String paramName = "tagFilter" + i;
-                whereConditions.add("""
-                        EXISTS (
-                          SELECT 1
-                            FROM "PROJECTS_TAGS"
-                           INNER JOIN "TAG"
-                              ON "TAG"."ID" = "PROJECTS_TAGS"."TAG_ID"
-                           WHERE "PROJECTS_TAGS"."PROJECT_ID" = "PROJECT"."ID"
-                             AND LOWER("TAG"."NAME") = LOWER(:%s)
-                        )""".formatted(paramName));
-                queryParams.put(paramName, query.tags().get(i));
-            }
-        }
-        if (query.teams() != null && !query.teams().isEmpty()) {
-            whereConditions.add("""
-                    EXISTS (
-                      SELECT 1
-                        FROM "PROJECT_ACCESS_TEAMS"
-                       INNER JOIN "TEAM"
-                          ON "TEAM"."ID" = "PROJECT_ACCESS_TEAMS"."TEAM_ID"
-                       WHERE "PROJECT_ACCESS_TEAMS"."PROJECT_ID" = "PROJECT"."ID"
-                         AND LOWER("TEAM"."NAME") = ANY(:teams)
-                    )""");
-            queryParams.put(
-                    "teams",
-                    query.teams().stream()
-                            .map(name -> name.toLowerCase(Locale.ROOT))
-                            .toArray(String[]::new));
-        }
-        if (query.parentUuid() != null) {
-            whereConditions.add("""
-                    EXISTS (
-                      SELECT 1
-                        FROM "PROJECT" AS "PARENT_PROJECT"
-                       WHERE "PARENT_PROJECT"."ID" = "PROJECT"."PARENT_PROJECT_ID"
-                         AND "PARENT_PROJECT"."UUID" = :parentUuid
-                    )""");
-            queryParams.put("parentUuid", query.parentUuid());
-        }
-        if (query.ancestorUuid() != null) {
-            whereConditions.add("""
-                    EXISTS (
-                      SELECT 1
-                        FROM "PROJECT_HIERARCHY"
-                       INNER JOIN "PROJECT" AS "ANCESTOR_PROJECT"
-                          ON "ANCESTOR_PROJECT"."ID" = "PROJECT_HIERARCHY"."PARENT_PROJECT_ID"
-                       WHERE "ANCESTOR_PROJECT"."UUID" = :ancestorUuid
-                         AND "PROJECT_HIERARCHY"."CHILD_PROJECT_ID" = "PROJECT"."ID"
-                         AND "PROJECT_HIERARCHY"."DEPTH" > 0
-                    )""");
-            queryParams.put("ancestorUuid", query.ancestorUuid());
-        }
-        if (Boolean.TRUE.equals(query.onlyRoot())) {
-            whereConditions.add("\"PROJECT\".\"PARENT_PROJECT_ID\" IS NULL");
-        }
-        if (query.isActive() != null) {
-            whereConditions.add(
-                    query.isActive()
-                            ? "\"PROJECT\".\"INACTIVE_SINCE\" IS NULL"
-                            : "\"PROJECT\".\"INACTIVE_SINCE\" IS NOT NULL");
-        }
-        if (query.isLatest() != null) {
-            whereConditions.add(query.isLatest() ? "\"PROJECT\".\"IS_LATEST\"" : "NOT \"PROJECT\".\"IS_LATEST\"");
-        }
-        if (query.lastBomImportSince() != null || query.lastBomImportBefore() != null) {
-            whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" IS NOT NULL");
-            if (query.lastBomImportSince() != null) {
-                whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" >= :lastBomImportSince");
-                queryParams.put("lastBomImportSince", query.lastBomImportSince());
-            }
-            if (query.lastBomImportBefore() != null) {
-                whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" < :lastBomImportBefore");
-                queryParams.put("lastBomImportBefore", query.lastBomImportBefore());
-            }
-        }
-        if (query.classifiers() != null && !query.classifiers().isEmpty()) {
-            whereConditions.add("\"PROJECT\".\"CLASSIFIER\" = ANY(:classifiers)");
-            queryParams.put("classifiers", query.classifiers().toArray(String[]::new));
-        }
+        final ArrayList<String> whereConditions = filterConditions.whereConditions();
+        final HashMap<String, Object> queryParams = filterConditions.queryParams();
 
         return withJitDisabled(() -> {
             final TotalCount totalCount;
@@ -917,6 +824,123 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
 
             return new Page<>(resultRows, pageTokenEncoder.encode(nextPageToken), totalCount);
         });
+    }
+
+    /// SQL conditions on the `"PROJECT"` table that implement a {@link ProjectListFilter},
+    /// and the values they bind. Callers may add further conditions and values.
+    ///
+    /// @since 5.3.0
+    record ProjectFilterConditions(ArrayList<String> whereConditions, HashMap<String, Object> queryParams) {}
+
+    /// Translates a {@link ProjectListFilter} into SQL conditions.
+    ///
+    /// @return The conditions, or `null` when no project can match because the filter's
+    ///         parent or ancestor project is not accessible to the caller.
+    /// @since 5.3.0
+    default @Nullable ProjectFilterConditions createFilterConditions(ProjectListFilter filter) {
+        if (filter.parentUuid() != null && !Boolean.TRUE.equals(isAccessible(filter.parentUuid()))) {
+            return null;
+        }
+        if (filter.ancestorUuid() != null && !Boolean.TRUE.equals(isAccessible(filter.ancestorUuid()))) {
+            return null;
+        }
+
+        final var whereConditions = new ArrayList<String>();
+        final var queryParams = new HashMap<String, Object>();
+        whereConditions.add("TRUE");
+
+        if (filter.nameContains() != null) {
+            whereConditions.add("LOWER(\"PROJECT\".\"NAME\") LIKE ('%' || LOWER(:nameContains) || '%') ESCAPE '!'");
+            queryParams.put("nameContains", escapeLikePattern(filter.nameContains()));
+        }
+        if (filter.versionContains() != null) {
+            whereConditions.add(
+                    "LOWER(\"PROJECT\".\"VERSION\") LIKE ('%' || LOWER(:versionContains) || '%') ESCAPE '!'");
+            queryParams.put("versionContains", escapeLikePattern(filter.versionContains()));
+        }
+        if (filter.tags() != null && !filter.tags().isEmpty()) {
+            for (int i = 0; i < filter.tags().size(); i++) {
+                final String paramName = "tagFilter" + i;
+                whereConditions.add("""
+                        EXISTS (
+                          SELECT 1
+                            FROM "PROJECTS_TAGS"
+                           INNER JOIN "TAG"
+                              ON "TAG"."ID" = "PROJECTS_TAGS"."TAG_ID"
+                           WHERE "PROJECTS_TAGS"."PROJECT_ID" = "PROJECT"."ID"
+                             AND LOWER("TAG"."NAME") = LOWER(:%s)
+                        )""".formatted(paramName));
+                queryParams.put(paramName, filter.tags().get(i));
+            }
+        }
+        if (filter.teams() != null && !filter.teams().isEmpty()) {
+            whereConditions.add("""
+                    EXISTS (
+                      SELECT 1
+                        FROM "PROJECT_ACCESS_TEAMS"
+                       INNER JOIN "TEAM"
+                          ON "TEAM"."ID" = "PROJECT_ACCESS_TEAMS"."TEAM_ID"
+                       WHERE "PROJECT_ACCESS_TEAMS"."PROJECT_ID" = "PROJECT"."ID"
+                         AND LOWER("TEAM"."NAME") = ANY(:teams)
+                    )""");
+            queryParams.put(
+                    "teams",
+                    filter.teams().stream()
+                            .map(name -> name.toLowerCase(Locale.ROOT))
+                            .toArray(String[]::new));
+        }
+        if (filter.parentUuid() != null) {
+            whereConditions.add("""
+                    EXISTS (
+                      SELECT 1
+                        FROM "PROJECT" AS "PARENT_PROJECT"
+                       WHERE "PARENT_PROJECT"."ID" = "PROJECT"."PARENT_PROJECT_ID"
+                         AND "PARENT_PROJECT"."UUID" = :parentUuid
+                    )""");
+            queryParams.put("parentUuid", filter.parentUuid());
+        }
+        if (filter.ancestorUuid() != null) {
+            whereConditions.add("""
+                    EXISTS (
+                      SELECT 1
+                        FROM "PROJECT_HIERARCHY"
+                       INNER JOIN "PROJECT" AS "ANCESTOR_PROJECT"
+                          ON "ANCESTOR_PROJECT"."ID" = "PROJECT_HIERARCHY"."PARENT_PROJECT_ID"
+                       WHERE "ANCESTOR_PROJECT"."UUID" = :ancestorUuid
+                         AND "PROJECT_HIERARCHY"."CHILD_PROJECT_ID" = "PROJECT"."ID"
+                         AND "PROJECT_HIERARCHY"."DEPTH" > 0
+                    )""");
+            queryParams.put("ancestorUuid", filter.ancestorUuid());
+        }
+        if (Boolean.TRUE.equals(filter.onlyRoot())) {
+            whereConditions.add("\"PROJECT\".\"PARENT_PROJECT_ID\" IS NULL");
+        }
+        if (filter.isActive() != null) {
+            whereConditions.add(
+                    filter.isActive()
+                            ? "\"PROJECT\".\"INACTIVE_SINCE\" IS NULL"
+                            : "\"PROJECT\".\"INACTIVE_SINCE\" IS NOT NULL");
+        }
+        if (filter.isLatest() != null) {
+            whereConditions.add(filter.isLatest() ? "\"PROJECT\".\"IS_LATEST\"" : "NOT \"PROJECT\".\"IS_LATEST\"");
+        }
+        if (filter.lastBomImportSince() != null || filter.lastBomImportBefore() != null) {
+            whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" IS NOT NULL");
+            if (filter.lastBomImportSince() != null) {
+                whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" >= :lastBomImportSince");
+                queryParams.put("lastBomImportSince", filter.lastBomImportSince());
+            }
+            if (filter.lastBomImportBefore() != null) {
+                whereConditions.add("\"PROJECT\".\"LAST_BOM_IMPORTED\" < :lastBomImportBefore");
+                queryParams.put("lastBomImportBefore", filter.lastBomImportBefore());
+            }
+        }
+        if (filter.classifiers() != null && !filter.classifiers().isEmpty()) {
+            whereConditions.add("\"PROJECT\".\"CLASSIFIER\" = ANY(:classifiers)");
+            queryParams.put("classifiers", filter.classifiers().toArray(String[]::new));
+        }
+
+        return new ProjectFilterConditions(whereConditions, queryParams);
     }
 
     @SqlQuery(/* language=InjectedFreeMarker */ """

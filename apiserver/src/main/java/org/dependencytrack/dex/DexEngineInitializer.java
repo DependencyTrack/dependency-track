@@ -188,6 +188,11 @@ public final class DexEngineInitializer implements ServletContextListener {
         engine.registerWorkflow(
                 new IdentifyInternalComponentsWorkflow(), voidConverter(), voidConverter(), Duration.ofMinutes(1));
         engine.registerWorkflow(
+                new DeleteFilesWorkflow(),
+                protoConverter(DeleteFilesArgument.class),
+                voidConverter(),
+                Duration.ofMinutes(1));
+        engine.registerWorkflow(
                 new ImportBomWorkflow(), protoConverter(ImportBomArg.class), voidConverter(), Duration.ofMinutes(1));
         engine.registerWorkflow(
                 new ImportVexWorkflow(), protoConverter(ImportVexArg.class), voidConverter(), Duration.ofMinutes(1));

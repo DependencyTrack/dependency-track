@@ -253,7 +253,7 @@ public final class TaskSchedulerInitializer implements ServletContextListener {
                 recurringTask(
                         "Project Maintenance",
                         getCronScheduleFromConfig(config, ConfigKeys.TASK_PROJECT_MAINTENANCE_CRON),
-                        new ProjectMaintenanceTask()),
+                        new ProjectMaintenanceTask(dexEngine)),
                 recurringTask(
                         "Tag Maintenance",
                         getCronScheduleFromConfig(config, ConfigKeys.TASK_TAG_MAINTENANCE_CRON),

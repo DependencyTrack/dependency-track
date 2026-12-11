@@ -177,6 +177,13 @@ public enum ConfigPropertyConstants {
             PropertyType.BOOLEAN,
             "Flag to enable/disable the systems ability to accept CycloneDX uploads",
             ConfigPropertyAccessMode.READ_WRITE),
+    BOM_ORIGINAL_RETENTION_ENABLED(
+            "artifact",
+            "bom.original.retention.enabled",
+            "true",
+            PropertyType.BOOLEAN,
+            "Flag to enable/disable retention of the latest original BOM document for each project",
+            ConfigPropertyAccessMode.READ_WRITE),
     BOM_VALIDATION_MODE(
             "artifact",
             "bom.validation.mode",

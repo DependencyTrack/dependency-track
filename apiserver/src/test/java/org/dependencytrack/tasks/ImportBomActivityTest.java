@@ -67,6 +67,7 @@ import java.io.ByteArrayInputStream;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Duration;
@@ -137,6 +138,26 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 .setBomUploadToken(bomUploadToken.toString())
                 .setBomFileMetadata(bomFileMetadata)
                 .build();
+    }
+
+    private ImportBomArg buildRetainedArg(Project project, FileMetadata bomFileMetadata) {
+        return buildArg(project, bomFileMetadata, UUID.randomUUID()).toBuilder()
+                .setRetainBomFile(true)
+                .build();
+    }
+
+    private static List<byte[]> getOriginalFileMetadataOfBoms(Project project) {
+        return withJdbiHandle(handle -> handle.createQuery("""
+                        SELECT bom."ORIGINAL_FILE_METADATA"
+                          FROM "BOM" AS bom
+                         INNER JOIN "PROJECT" AS project
+                            ON project."ID" = bom."PROJECT_ID"
+                         WHERE project."UUID" = :projectUuid
+                         ORDER BY bom."ID"
+                        """)
+                .bind("projectUuid", project.getUuid())
+                .mapTo(byte[].class)
+                .list());
     }
 
     @Test
@@ -3044,6 +3065,33 @@ class ImportBomActivityTest extends PersistenceCapableTest {
             final var subject = optionalNotification.get().getSubject().unpack(BomProcessingFailedSubject.class);
             fail("Expected BOM processing to succeed, but it failed due to: %s", subject.getCause());
         }
+    }
+
+    @Test
+    void shouldClearOlderRetainedBomFilesWithLatestOnlyRetention() throws Exception {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+
+        final FileMetadata firstBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildRetainedArg(project, firstBomFile));
+        final FileMetadata secondBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildRetainedArg(project, secondBomFile));
+
+        assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, secondBomFile.toByteArray());
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));
+        try (final var ignored = fileStorage.get(secondBomFile)) {}
+    }
+
+    @Test
+    void shouldClearOlderRetainedBomFilesWhenImportIsNotRetained() throws Exception {
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+
+        final FileMetadata firstBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildRetainedArg(project, firstBomFile));
+        final FileMetadata secondBomFile = storeBomFile("bom-1.xml");
+        activity.execute(null, buildArg(project, secondBomFile, UUID.randomUUID()));
+
+        assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, null);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));
     }
 
     private FileMetadata storeBomFile(final String testFileName) throws Exception {

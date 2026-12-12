@@ -683,7 +683,7 @@ public class TagQueryManager extends QueryManager {
      */
     @Override
     public Tag createTag(final String name) {
-        final String loweredTrimmedTag = StringUtils.lowerCase(StringUtils.trimToNull(name));
+        final String loweredTrimmedTag = normalizeName(name);
         final Tag resolvedTag = getTagByName(loweredTrimmedTag);
         if (resolvedTag != null) {
             return resolvedTag;
@@ -719,11 +719,24 @@ public class TagQueryManager extends QueryManager {
      */
     @Override
     public Set<Tag> createTags(final Collection<String> names) {
+        // Two requests creating the same tags in different orders deadlock, each holding
+        // a row the other one wants. Sorting first means everyone takes the locks in the
+        // same order. Sort after normalising, or "Foo" and "foo" could still land in
+        // different places.
+        final List<String> sortedNames = names.stream()
+                .map(TagQueryManager::normalizeName)
+                .sorted(Comparator.nullsFirst(Comparator.<String>naturalOrder()))
+                .toList();
+
         final Set<Tag> tags = new HashSet<>();
-        for (final String name : names) {
+        for (final String name : sortedNames) {
             tags.add(createTag(name));
         }
         return tags;
+    }
+
+    private static String normalizeName(final String name) {
+        return StringUtils.lowerCase(StringUtils.trimToNull(name));
     }
 
     /**

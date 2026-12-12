@@ -137,6 +137,21 @@ public class TagQueryManagerTest extends PersistenceCapableTest {
         assertThat(countTagsNamed("concurrent-tag")).isEqualTo(1);
     }
 
+    @Test
+    public void shouldCreateTagsInStableOrder() {
+        // https://github.com/DependencyTrack/dependency-track/issues/8259
+        // A stable order is what keeps two concurrent requests that create the same tags
+        // from deadlocking on TAG_NAME_IDX: every transaction takes the row locks in the
+        // same order. The insert order is observable through the identity sequence.
+        qm.createTags(List.of("tag-c", "tag-a", "tag-b"));
+
+        final long idA = qm.getTagByName("tag-a").getId();
+        final long idB = qm.getTagByName("tag-b").getId();
+        final long idC = qm.getTagByName("tag-c").getId();
+        assertThat(idA).isLessThan(idB);
+        assertThat(idB).isLessThan(idC);
+    }
+
     /// Inserts a tag in a transaction that is kept open, runs the task in another thread,
     /// waits until the task is blocked on that uncommitted tag, then commits.
     /// This is the window in which two requests both miss a new tag and both insert it.

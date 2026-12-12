@@ -19,13 +19,26 @@
 package org.dependencytrack.persistence;
 
 import org.dependencytrack.PersistenceCapableTest;
+import org.dependencytrack.common.datasource.DataSourceRegistry;
+import org.dependencytrack.model.Project;
 import org.dependencytrack.model.Tag;
+import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.Jdbi;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 
 public class TagQueryManagerTest extends PersistenceCapableTest {
 
@@ -86,5 +99,81 @@ public class TagQueryManagerTest extends PersistenceCapableTest {
                 .satisfiesExactlyInAnyOrder(
                         tag -> assertThat(tag.getName()).isEqualTo(tag1.getName()),
                         tag -> assertThat(tag.getName()).isEqualTo(tag2.getName()));
+    }
+
+    @Test
+    public void shouldResolveTagThatIsConcurrentlyCreatedByAnotherTransaction() throws Exception {
+        // https://github.com/DependencyTrack/dependency-track/issues/8259
+        final List<String> resolvedTagNames = runWhileTagCreationIsUncommitted("concurrent-tag", () -> {
+            try (final var otherQm = new QueryManager()) {
+                return otherQm.resolveTagsByName(List.of("concurrent-tag")).stream()
+                        .map(Tag::getName)
+                        .toList();
+            }
+        });
+
+        assertThat(resolvedTagNames).containsExactly("concurrent-tag");
+        assertThat(countTagsNamed("concurrent-tag")).isEqualTo(1);
+    }
+
+    @Test
+    public void shouldCreateProjectWhoseNewTagIsConcurrentlyCreatedByAnotherTransaction() throws Exception {
+        // https://github.com/DependencyTrack/dependency-track/issues/8259
+        // BomResource maps a unique constraint violation raised by createProject to
+        // 409 "A project with the specified name and version already exists".
+        final var tag = new Tag();
+        tag.setName("concurrent-tag");
+
+        final UUID projectUuid = runWhileTagCreationIsUncommitted("concurrent-tag", () -> {
+            try (final var otherQm = new QueryManager()) {
+                return otherQm.createProject("acme-app", null, "1.0.0", List.of(tag), null, null, null, false)
+                        .getUuid();
+            }
+        });
+
+        final Project project = qm.getObjectByUuid(Project.class, projectUuid);
+        assertThat(project).isNotNull();
+        assertThat(project.getTags()).extracting(Tag::getName).containsExactly("concurrent-tag");
+        assertThat(countTagsNamed("concurrent-tag")).isEqualTo(1);
+    }
+
+    /// Inserts a tag in a transaction that is kept open, runs the task in another thread,
+    /// waits until the task is blocked on that uncommitted tag, then commits.
+    /// This is the window in which two requests both miss a new tag and both insert it.
+    private static <T> T runWhileTagCreationIsUncommitted(final String tagName, final Callable<T> task)
+            throws Exception {
+        final Jdbi jdbi = Jdbi.create(DataSourceRegistry.getInstance().getDefault());
+        try (final ExecutorService executor = Executors.newSingleThreadExecutor();
+                final Handle lockHolder = jdbi.open();
+                final Handle observer = jdbi.open()) {
+            lockHolder.begin();
+            lockHolder.createUpdate("""
+                            INSERT INTO "TAG" ("NAME") VALUES (:name)
+                            """).bind("name", tagName).execute();
+
+            final Future<T> taskRun = executor.submit(task);
+
+            await("Task to wait for the uncommitted tag")
+                    .atMost(Duration.ofSeconds(30))
+                    .untilAsserted(() -> assertThat(
+                                    observer.createQuery("""
+                                    SELECT COUNT(*)
+                                      FROM pg_stat_activity
+                                     WHERE wait_event_type = 'Lock'
+                                       AND datname = current_database()
+                                       AND query LIKE '%INSERT INTO "TAG"%'
+                                    """).mapTo(Long.class).one())
+                            .isEqualTo(1));
+
+            lockHolder.commit();
+            return taskRun.get(30, TimeUnit.SECONDS);
+        }
+    }
+
+    private static long countTagsNamed(final String tagName) {
+        return withJdbiHandle(handle ->
+                handle.createQuery("""
+                        SELECT COUNT(*) FROM "TAG" WHERE "NAME" = :name
+                        """).bind("name", tagName).mapTo(Long.class).one());
     }
 }

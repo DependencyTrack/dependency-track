@@ -29,6 +29,7 @@ import alpine.server.filters.AuthFeature;
 import alpine.server.resources.GlobalExceptionHandler;
 import com.github.packageurl.PackageURL;
 import net.javacrumbs.jsonunit.core.Option;
+import org.apache.commons.lang3.SerializationUtils;
 import org.dependencytrack.JerseyTestExtension;
 import org.dependencytrack.ResourceTest;
 import org.dependencytrack.auth.Permissions;
@@ -61,6 +62,7 @@ import org.dependencytrack.model.ViolationAnalysisState;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.notification.NotificationScope;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
+import org.dependencytrack.persistence.converter.OrganizationalContactsJsonConverter;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao.AnalysisTrail;
 import org.dependencytrack.persistence.jdbi.MetricsTestDao;
@@ -75,6 +77,7 @@ import org.dependencytrack.policy.vulnerability.VulnerabilityPolicyDao.VulnPolic
 import org.glassfish.jersey.client.HttpUrlConnectorProvider;
 import org.glassfish.jersey.server.ResourceConfig;
 import org.hamcrest.CoreMatchers;
+import org.jdbi.v3.core.Handle;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -105,18 +108,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.dependencytrack.notification.NotificationTestUtil.createCatchAllNotificationRule;
 import static org.dependencytrack.notification.NotificationTestUtil.getNotificationOutbox;
 import static org.dependencytrack.notification.proto.v1.Group.GROUP_PROJECT_CREATED;
 import static org.dependencytrack.notification.proto.v1.Level.LEVEL_INFORMATIONAL;
 import static org.dependencytrack.notification.proto.v1.Scope.SCOPE_PORTFOLIO;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.openJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 import static org.hamcrest.Matchers.equalTo;
@@ -3131,6 +3140,107 @@ class ProjectResourceTest extends ResourceTest {
         Assertions.assertEquals("website", patchedRef2.getString("type"));
         Assertions.assertEquals("https://dependencytrack.org", patchedRef2.getString("url"));
         Assertions.assertEquals("Worth a visit!", patchedRef2.getString("comment"));
+    }
+
+    @Test
+    void patchProjectShouldNotRevertConcurrentBomExternalReferencesUpdate() throws Exception {
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE, Permissions.VIEW_PORTFOLIO);
+        final var initialRef = new ExternalReference();
+        initialRef.setType(org.cyclonedx.model.ExternalReference.Type.BUILD_SYSTEM);
+        initialRef.setUrl("https://example.com/builds/1");
+        final var initialAuthor = new OrganizationalContact();
+        initialAuthor.setName("Initial Author");
+
+        final var transientProject = new Project();
+        transientProject.setName("repro");
+        transientProject.setVersion("1");
+        transientProject.setDescription("initial");
+        transientProject.setExternalReferences(new ArrayList<>(List.of(initialRef)));
+        transientProject.setAuthors(new ArrayList<>(List.of(initialAuthor)));
+        final Project project = qm.createProject(transientProject, List.of(), false);
+
+        final var bomRef = new ExternalReference();
+        bomRef.setType(org.cyclonedx.model.ExternalReference.Type.BUILD_SYSTEM);
+        bomRef.setUrl("https://example.com/builds/2");
+        final var bomAuthor = new OrganizationalContact();
+        bomAuthor.setName("BOM Author");
+
+        final ExecutorService executor = Executors.newSingleThreadExecutor();
+        try (executor;
+                final Handle bomTx = openJdbiHandle();
+                final Handle observer = openJdbiHandle()) {
+            boolean committed = false;
+            bomTx.begin();
+            try {
+                bomTx.createUpdate("""
+                                UPDATE "PROJECT"
+                                   SET "EXTERNAL_REFERENCES" = :externalReferences
+                                     , "AUTHORS" = :authors
+                                 WHERE "UUID" = :uuid
+                                """)
+                        .bind("externalReferences", SerializationUtils.serialize(new ArrayList<>(List.of(bomRef))))
+                        .bind(
+                                "authors",
+                                new OrganizationalContactsJsonConverter().convertToDatastore(List.of(bomAuthor)))
+                        .bind("uuid", project.getUuid())
+                        .execute();
+
+                final Future<Response> patchFuture =
+                        executor.submit(() -> jersey.target(V1_PROJECT + "/" + project.getUuid())
+                                .request()
+                                .header(X_API_KEY, apiKey)
+                                .method("PATCH", Entity.json(/* language=JSON */ """
+                                {
+                                  "description": "updated"
+                                }
+                                """)));
+                try {
+                    await("PATCH to wait on PROJECT row lock")
+                            .atMost(Duration.ofSeconds(15))
+                            .failFast("PATCH request finished before blocking on PROJECT row lock", patchFuture::isDone)
+                            .untilAsserted(() -> assertThat(observer.createQuery("""
+                                            SELECT COUNT(*)
+                                              FROM pg_stat_activity
+                                             WHERE pid != pg_backend_pid()
+                                               AND wait_event_type = 'Lock'
+                                               AND datname = current_database()
+                                               AND query LIKE '%UPDATE "PROJECT"%'
+                                            """)
+                                            .mapTo(Long.class)
+                                            .one())
+                                    .isEqualTo(1));
+
+                    bomTx.commit();
+                    committed = true;
+
+                    try (final Response patchResponse = patchFuture.get(15, TimeUnit.SECONDS)) {
+                        assertThat(patchResponse.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+                    }
+                } finally {
+                    patchFuture.cancel(true);
+                }
+            } finally {
+                if (!committed) {
+                    bomTx.rollback();
+                }
+                executor.shutdownNow();
+            }
+        }
+
+        try (final Response getResponse = jersey.target(V1_PROJECT + "/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .get()) {
+            assertThat(getResponse.getStatus()).isEqualTo(Response.Status.OK.getStatusCode());
+            final JsonObject json = parseJsonObject(getResponse);
+            assertThat(json.getString("description")).isEqualTo("updated");
+            final JsonArray externalReferences = json.getJsonArray("externalReferences");
+            assertThat(externalReferences).hasSize(1);
+            assertThat(externalReferences.getJsonObject(0).getString("url")).isEqualTo("https://example.com/builds/2");
+            final JsonArray authors = json.getJsonArray("authors");
+            assertThat(authors).hasSize(1);
+            assertThat(authors.getJsonObject(0).getString("name")).isEqualTo("BOM Author");
+        }
     }
 
     @Test

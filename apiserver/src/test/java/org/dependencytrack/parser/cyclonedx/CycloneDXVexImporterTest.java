@@ -30,6 +30,7 @@ import org.dependencytrack.model.AnalysisJustification;
 import org.dependencytrack.model.AnalysisResponse;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Component;
+import org.dependencytrack.model.FindingKey;
 import org.dependencytrack.model.Project;
 import org.dependencytrack.model.Severity;
 import org.dependencytrack.model.Vulnerability;
@@ -37,6 +38,8 @@ import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao.AnalysisTrail;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
@@ -656,7 +659,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     }
 
     private static final String OWASP_VECTOR =
-            "OWASP/SL:1/M:1/O:0/S:2/ED:1/EE:1/A:1/ID:1/LC:2/LI:1/LAV:1/LAC:1/FD:1/RD:1/NC:2/PV:3";
+            "SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5";
 
     @Test
     public void shouldApplyOwaspRatingFromVex() throws ParseException {
@@ -712,6 +715,224 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
         assertThat(analysis.comments())
                 .extracting(AnalysisTrail.Comment::comment)
                 .contains("OWASP Vector: (None) → " + OWASP_VECTOR, "OWASP Score: (None) → 7.5");
+
+        final FindingAnalysisDao.Analysis storedAnalysis = getStoredAnalysis(project, component, vuln);
+        assertThat(storedAnalysis.owaspRRLikelihoodScore()).isEqualByComparingTo("5.0");
+        assertThat(storedAnalysis.owaspRRTechnicalImpactScore()).isEqualByComparingTo("6.25");
+        assertThat(storedAnalysis.owaspRRBusinessImpactScore()).isEqualByComparingTo("4.25");
+    }
+
+    @Test
+    public void shouldNotDeriveOwaspRiskScoresFromVectorOutsideMethodology() throws ParseException {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("Acme Component");
+        component.setVersion("1.0");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0004");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, component, "none");
+
+        // M:6 is not one of the Motive options the OWASP Risk Rating Methodology defines.
+        final String vector = "SL:6/M:6/O:6/S:6/ED:6/EE:6/A:6/ID:3/LC:7/LI:7/LAV:7/LAC:7/FD:4/RD:4/NC:4/PV:4";
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.4",
+                  "version": 1,
+                  "metadata": {
+                    "component": { "type": "application", "bom-ref": "project", "name": "Acme Example", "version": "1.0" }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0004",
+                      "source": { "name": "NVD" },
+                      "ratings": [
+                        { "method": "OWASP", "vector": "%s", "score": 40.5 }
+                      ],
+                      "affects": [{ "ref": "project" }]
+                    }
+                  ]
+                }
+                """.formatted(vector).getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        final FindingAnalysisDao.Analysis analysis = getStoredAnalysis(project, component, vuln);
+        assertThat(analysis.owaspVector()).isEqualTo(vector);
+        assertThat(analysis.owaspScore()).isEqualByComparingTo("40.5");
+        assertThat(analysis.owaspRRLikelihoodScore()).isNull();
+        assertThat(analysis.owaspRRTechnicalImpactScore()).isNull();
+        assertThat(analysis.owaspRRBusinessImpactScore()).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", textBlock = """
+            # Another scorable vector replaces the scores.
+            SL:9/M:9/O:0/S:9/ED:9/EE:9/A:9/ID:9/LC:9/LI:9/LAV:9/LAC:9/FD:9/RD:9/NC:7/PV:9, 8.5, 7.875, 9.0, 8.5
+            # A vector outside the methodology's options clears them.
+            SL:6/M:6/O:6/S:6/ED:6/EE:6/A:6/ID:3/LC:7/LI:7/LAV:7/LAC:7/FD:4/RD:4/NC:4/PV:4, 40.5, null, null, null
+            # The same vector with a new score keeps them.
+            SL:3/M:4/O:7/S:6/ED:3/EE:5/A:4/ID:8/LC:6/LI:5/LAV:7/LAC:7/FD:3/RD:4/NC:5/PV:5, 9.9, 5.0, 6.25, 4.25
+            """)
+    void shouldUpdateOwaspRiskScoresWhenVexChangesRating(
+            String vector,
+            BigDecimal score,
+            BigDecimal expectedLikelihoodScore,
+            BigDecimal expectedTechnicalImpactScore,
+            BigDecimal expectedBusinessImpactScore)
+            throws ParseException {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("Acme Component");
+        component.setVersion("1.0");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0005");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, component, "none");
+
+        final Bom firstVex = owaspVex("CVE-2099-0005", OWASP_VECTOR, "7.5");
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, firstVex, project));
+
+        final Bom secondVex = owaspVex("CVE-2099-0005", vector, score.toPlainString());
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, secondVex, project));
+
+        final FindingAnalysisDao.Analysis analysis = getStoredAnalysis(project, component, vuln);
+        assertThat(analysis.owaspVector()).isEqualTo(vector);
+        assertThat(analysis.owaspScore()).isEqualByComparingTo(score);
+        assertThat(analysis)
+                .extracting(
+                        FindingAnalysisDao.Analysis::owaspRRLikelihoodScore,
+                        FindingAnalysisDao.Analysis::owaspRRTechnicalImpactScore,
+                        FindingAnalysisDao.Analysis::owaspRRBusinessImpactScore)
+                .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .containsExactly(expectedLikelihoodScore, expectedTechnicalImpactScore, expectedBusinessImpactScore);
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = "null", textBlock = """
+            # The scores of the previous vector.
+            5.0, 6.25, 4.25
+            # No scores, as for an analysis the older version created.
+            null, null, null
+            """)
+    void shouldDeriveOwaspRiskScoresOfVectorStoredByOlderVersion(
+            BigDecimal staleLikelihoodScore, BigDecimal staleTechnicalImpactScore, BigDecimal staleBusinessImpactScore)
+            throws ParseException {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("Acme Component");
+        component.setVersion("1.0");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0006");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, component, "none");
+
+        final Bom firstVex = owaspVex("CVE-2099-0006", OWASP_VECTOR, "7.5");
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, firstVex, project));
+
+        // An older version writes the vector and its total, but none of the three scores.
+        final String vector = "SL:9/M:9/O:0/S:9/ED:9/EE:9/A:9/ID:9/LC:9/LI:9/LAV:9/LAC:9/FD:9/RD:9/NC:7/PV:9";
+        useJdbiTransaction(handle -> handle.createUpdate(/* language=SQL */ """
+                        UPDATE "ANALYSIS"
+                           SET "OWASPVECTOR" = :vector
+                             , "OWASPSCORE" = 8.5
+                             , "OWASPRRLIKELIHOODSCORE" = :likelihoodScore
+                             , "OWASPRRTECHNICALIMPACTSCORE" = :technicalImpactScore
+                             , "OWASPRRBUSINESSIMPACTSCORE" = :businessImpactScore
+                         WHERE "COMPONENT_ID" = :componentId
+                           AND "VULNERABILITY_ID" = :vulnDbId
+                        """)
+                .bind("vector", vector)
+                .bind("likelihoodScore", staleLikelihoodScore)
+                .bind("technicalImpactScore", staleTechnicalImpactScore)
+                .bind("businessImpactScore", staleBusinessImpactScore)
+                .bind("componentId", component.getId())
+                .bind("vulnDbId", vuln.getId())
+                .execute());
+
+        final Bom secondVex = owaspVex("CVE-2099-0006", vector, "8.5");
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, secondVex, project));
+
+        assertThat(getStoredAnalysis(project, component, vuln))
+                .extracting(
+                        FindingAnalysisDao.Analysis::owaspRRLikelihoodScore,
+                        FindingAnalysisDao.Analysis::owaspRRTechnicalImpactScore,
+                        FindingAnalysisDao.Analysis::owaspRRBusinessImpactScore)
+                .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .containsExactly(new BigDecimal("7.875"), new BigDecimal("9.0"), new BigDecimal("8.5"));
+    }
+
+    @Test
+    void shouldNotUpdateAnalysisWhenVexRepeatsRatingWithBackfilledScores() throws ParseException {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("Acme Component");
+        component.setVersion("1.0");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0007");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+
+        qm.addVulnerability(vuln, component, "none");
+
+        final Bom vex = owaspVex("CVE-2099-0007", OWASP_VECTOR, "7.5");
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        // The backfill stores 5 where the API server stores 5.0.
+        useJdbiTransaction(handle -> handle.createUpdate(/* language=SQL */ """
+                        UPDATE "ANALYSIS"
+                           SET "OWASPRRLIKELIHOODSCORE" = 5
+                         WHERE "COMPONENT_ID" = :componentId
+                           AND "VULNERABILITY_ID" = :vulnDbId
+                        """)
+                .bind("componentId", component.getId())
+                .bind("vulnDbId", vuln.getId())
+                .execute());
+        final List<AnalysisTrail.Comment> comments =
+                getAnalysis(component, vuln).comments();
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln).comments()).isEqualTo(comments);
+        // An update would have stored 5.0.
+        assertThat(getStoredAnalysis(project, component, vuln).owaspRRLikelihoodScore())
+                .isEqualTo(new BigDecimal("5"));
     }
 
     @Test
@@ -1011,5 +1232,38 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     private static AnalysisTrail getAnalysis(Component component, Vulnerability vuln) {
         return withJdbiHandle(
                 handle -> handle.attach(FindingAnalysisDao.class).getTrail(component.getId(), vuln.getId()));
+    }
+
+    private static FindingAnalysisDao.Analysis getStoredAnalysis(
+            Project project, Component component, Vulnerability vuln) {
+        final var findingKey = new FindingKey(component.getId(), vuln.getId());
+        return withJdbiHandle(handle -> handle.attach(FindingAnalysisDao.class)
+                .getAnalyses(project.getId(), List.of(findingKey))
+                .get(findingKey));
+    }
+
+    private static Bom owaspVex(String vulnId, String vector, String score) throws ParseException {
+        final byte[] vexBytes = /* language=JSON */
+                """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.4",
+                  "version": 1,
+                  "metadata": {
+                    "component": { "type": "application", "bom-ref": "project", "name": "Acme Example", "version": "1.0" }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "%s",
+                      "source": { "name": "NVD" },
+                      "ratings": [
+                        { "method": "OWASP", "vector": "%s", "score": %s }
+                      ],
+                      "affects": [{ "ref": "project" }]
+                    }
+                  ]
+                }
+                """.formatted(vulnId, vector, score).getBytes(StandardCharsets.UTF_8);
+        return BomParserFactory.createParser(vexBytes).parse(vexBytes);
     }
 }

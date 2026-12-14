@@ -175,21 +175,19 @@ public interface FindingDao extends PaginationSupport {
                      THEN a."CVSSV4VECTOR"
                      ELSE v."CVSSV4VECTOR"
                    END AS "cvssV4Vector"
-                 -- TODO: Analysis only has a single score, but OWASP RR defines multiple.
-                 --  How to handle this?
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRBUSINESSIMPACTSCORE"
                      ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                    END AS "owaspRRBusinessImpactScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRLIKELIHOODSCORE"
                      ELSE v."OWASPRRLIKELIHOODSCORE"
                    END AS "owaspRRLikelihoodScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRTECHNICALIMPACTSCORE"
                      ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                    END AS "owaspRRTechnicalImpactScore"
                  , CASE
@@ -657,21 +655,19 @@ public interface FindingDao extends PaginationSupport {
                      THEN a."CVSSV4VECTOR"
                      ELSE v."CVSSV4VECTOR"
                    END AS "cvssV4Vector"
-                 -- TODO: Analysis only has a single score, but OWASP RR defines multiple.
-                 --  How to handle this?
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRBUSINESSIMPACTSCORE"
                      ELSE v."OWASPRRBUSINESSIMPACTSCORE"
                    END AS "owaspRRBusinessImpactScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRLIKELIHOODSCORE"
                      ELSE v."OWASPRRLIKELIHOODSCORE"
                    END AS "owaspRRLikelihoodScore"
                  , CASE
                      WHEN a."OWASPSCORE" IS NOT NULL OR a."OWASPVECTOR" IS NOT NULL
-                     THEN a."OWASPSCORE"
+                     THEN a."OWASPRRTECHNICALIMPACTSCORE"
                      ELSE v."OWASPRRTECHNICALIMPACTSCORE"
                    END AS "owaspRRTechnicalImpactScore"
                  , CASE

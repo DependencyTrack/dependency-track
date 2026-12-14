@@ -175,7 +175,10 @@ public final class CelPolicyDao {
             @Nullable Double cvssV4Score,
             @Nullable String cvssV4Vector,
             @Nullable Double owaspScore,
-            @Nullable String owaspVector) {
+            @Nullable String owaspVector,
+            @Nullable Double owaspRRLikelihoodScore,
+            @Nullable Double owaspRRTechnicalImpactScore,
+            @Nullable Double owaspRRBusinessImpactScore) {
 
         public Vulnerability applyOverrides(Vulnerability vuln) {
             final boolean overridesCvssV2 = cvssV2Score != null || cvssV2Vector != null;
@@ -218,15 +221,18 @@ public final class CelPolicyDao {
                 }
             }
             if (overridesOwasp) {
-                // Analyses only record a single OWASP RR score, which notifications also apply to all three.
                 builder.clearOwaspRrLikelihoodScore()
                         .clearOwaspRrTechnicalImpactScore()
                         .clearOwaspRrBusinessImpactScore()
                         .clearOwaspRrVector();
-                if (owaspScore != null) {
-                    builder.setOwaspRrLikelihoodScore(owaspScore)
-                            .setOwaspRrTechnicalImpactScore(owaspScore)
-                            .setOwaspRrBusinessImpactScore(owaspScore);
+                if (owaspRRLikelihoodScore != null) {
+                    builder.setOwaspRrLikelihoodScore(owaspRRLikelihoodScore);
+                }
+                if (owaspRRTechnicalImpactScore != null) {
+                    builder.setOwaspRrTechnicalImpactScore(owaspRRTechnicalImpactScore);
+                }
+                if (owaspRRBusinessImpactScore != null) {
+                    builder.setOwaspRrBusinessImpactScore(owaspRRBusinessImpactScore);
                 }
                 if (owaspVector != null) {
                     builder.setOwaspRrVector(owaspVector);
@@ -251,6 +257,9 @@ public final class CelPolicyDao {
                          , a."CVSSV4VECTOR" AS cvssv4_vector
                          , a."OWASPSCORE" AS owasp_score
                          , a."OWASPVECTOR" AS owasp_vector
+                         , a."OWASPRRLIKELIHOODSCORE" AS owasp_rr_likelihood_score
+                         , a."OWASPRRTECHNICALIMPACTSCORE" AS owasp_rr_technical_impact_score
+                         , a."OWASPRRBUSINESSIMPACTSCORE" AS owasp_rr_business_impact_score
                       FROM "COMPONENTS_VULNERABILITIES" AS cv
                      INNER JOIN "COMPONENT" AS c
                         ON c."ID" = cv."COMPONENT_ID"
@@ -287,7 +296,10 @@ public final class CelPolicyDao {
                                     RowMapperUtil.nullableDouble(rs, "cvssv4_score"),
                                     rs.getString("cvssv4_vector"),
                                     RowMapperUtil.nullableDouble(rs, "owasp_score"),
-                                    rs.getString("owasp_vector")));
+                                    rs.getString("owasp_vector"),
+                                    RowMapperUtil.nullableDouble(rs, "owasp_rr_likelihood_score"),
+                                    RowMapperUtil.nullableDouble(rs, "owasp_rr_technical_impact_score"),
+                                    RowMapperUtil.nullableDouble(rs, "owasp_rr_business_impact_score")));
                     return accumulator;
                 });
     }

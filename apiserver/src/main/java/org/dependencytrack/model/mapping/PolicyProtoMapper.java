@@ -18,6 +18,8 @@
  */
 package org.dependencytrack.model.mapping;
 
+import com.github.packageurl.MalformedPackageURLException;
+import com.github.packageurl.PackageURL;
 import com.google.protobuf.Timestamp;
 import com.google.protobuf.util.Timestamps;
 import org.dependencytrack.model.Component;
@@ -25,11 +27,13 @@ import org.dependencytrack.model.License;
 import org.dependencytrack.model.LicenseGroup;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.VulnerabilityAlias;
+import org.dependencytrack.proto.policy.v1.PackageUrl;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -41,6 +45,8 @@ import static org.dependencytrack.util.PersistenceUtil.assertNonPersistent;
  * Utility class to map objects from Dependency-Track's internal data model to Policy protocol buffers.
  */
 public class PolicyProtoMapper {
+
+    private static final String CHECKSUM_QUALIFIER = "checksum";
 
     public static org.dependencytrack.proto.policy.v1.Component mapToProto(@Nullable Component component) {
         if (component == null) {
@@ -60,6 +66,7 @@ public class PolicyProtoMapper {
         maybeSet(asString(component.getClassifier()), protoBuilder::setClassifier);
         maybeSet(component::getCpe, protoBuilder::setCpe);
         maybeSet(component::getPurl, purl -> protoBuilder.setPurl(purl.canonicalize()));
+        maybeSet(component::getPurl, purl -> protoBuilder.setPurlObject(mapToProto(purl)));
         maybeSet(component::getSwidTagId, protoBuilder::setSwidTagId);
         maybeSet(component::isInternal, protoBuilder::setIsInternal);
         maybeSet(component::getMd5, protoBuilder::setMd5);
@@ -79,6 +86,41 @@ public class PolicyProtoMapper {
         maybeSet(component::getResolvedLicense, license -> protoBuilder.setResolvedLicense(mapToProto(license)));
 
         return protoBuilder.build();
+    }
+
+    public static PackageUrl mapToProto(final PackageURL purl) {
+        final var protoBuilder = PackageUrl.newBuilder().setType(purl.getType()).setName(purl.getName());
+        maybeSet(purl::getNamespace, protoBuilder::setNamespace);
+        maybeSet(purl::getVersion, protoBuilder::setVersion);
+        maybeSet(purl::getSubpath, protoBuilder::setSubpath);
+        if (purl.getQualifiers() != null) {
+            purl.getQualifiers().forEach((key, value) -> {
+                if (CHECKSUM_QUALIFIER.equals(key)) {
+                    for (final String checksum : value.split(",")) {
+                        if (!checksum.isBlank()) {
+                            protoBuilder.addChecksums(checksum.strip());
+                        }
+                    }
+                } else {
+                    protoBuilder.putQualifiers(key, value);
+                }
+            });
+        }
+        return protoBuilder.build();
+    }
+
+    /**
+     * Parse a Package URL string for exposure to policies.
+     *
+     * @param purl The Package URL string
+     * @return The parsed Package URL, or empty if {@code purl} is malformed
+     */
+    public static Optional<PackageUrl> mapPurlToProto(final String purl) {
+        try {
+            return Optional.of(mapToProto(new PackageURL(purl)));
+        } catch (MalformedPackageURLException e) {
+            return Optional.empty();
+        }
     }
 
     public static org.dependencytrack.proto.policy.v1.Vulnerability mapToProto(@Nullable Vulnerability vuln) {

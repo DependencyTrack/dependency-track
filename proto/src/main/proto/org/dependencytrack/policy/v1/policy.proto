@@ -106,12 +106,39 @@ message Component {
 
   optional string scope = 60;
 
+  // Parsed representation of the Package URL of the component.
+  // Not set when the component has no purl, or when the purl is malformed.
+  optional PackageUrl purl_object = 61;
+
   message Property {
     string group = 1;
     string name = 2;
     optional string value = 3;
     string type = 4;
   }
+}
+
+// Parsed Package URL.
+// https://github.com/package-url/purl-spec
+message PackageUrl {
+  // Package type, e.g. "maven" or "deb". Always lowercase.
+  string type = 1;
+
+  // Package namespace, in decoded form.
+  optional string namespace = 2;
+
+  // Package name, in decoded form.
+  string name = 3;
+
+  optional string version = 4;
+
+  // Qualifiers by key, excluding "checksum". Keys are lowercase, values are in decoded form.
+  map<string, string> qualifiers = 5;
+
+  optional string subpath = 6;
+
+  // Values of the "checksum" qualifier, which may carry multiple comma-separated values.
+  repeated string checksums = 7;
 }
 
 message License {

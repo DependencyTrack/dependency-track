@@ -1,6 +1,6 @@
 | Status   | Date       | Author(s)                                              |
 |:---------|:-----------|:-------------------------------------------------------|
-| Proposed | 2026-09-30 | [@elias-chevere](https://github.com/elias-chevere) |
+| Accepted | 2026-09-30 | [@elias-chevere](https://github.com/elias-chevere) |
 
 ## Context
 
@@ -172,7 +172,7 @@ The metadata includes the provider name, location, media type, digest, and any
 additional provider data. Application code will not rebuild a reference from a
 filename or from a subset of these fields.
 
-Original BOM retention will be enabled by default, and operators can disable
+Original BOM retention will be disabled by default, and operators can enable
 it. Whether an upload is retained will be decided when it is accepted and
 carried with its import workflow. It will apply only to future uploads and
 will not backfill existing BOM records.

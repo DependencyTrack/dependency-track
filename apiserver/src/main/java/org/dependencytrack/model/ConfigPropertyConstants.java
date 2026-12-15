@@ -180,7 +180,7 @@ public enum ConfigPropertyConstants {
     BOM_ORIGINAL_RETENTION_ENABLED(
             "artifact",
             "bom.original.retention.enabled",
-            "true",
+            "false",
             PropertyType.BOOLEAN,
             "Flag to enable/disable retention of the latest original BOM document for each project",
             ConfigPropertyAccessMode.READ_WRITE),

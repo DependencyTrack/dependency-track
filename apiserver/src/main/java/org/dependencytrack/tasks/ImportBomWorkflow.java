@@ -59,11 +59,15 @@ public final class ImportBomWorkflow implements Workflow<ImportBomArg, Void> {
             try {
                 ctx.activity(ImportBomActivity.class).call(arg).await();
             } catch (Exception e) {
-                tryDeleteBomFile(ctx, arg.getBomFileMetadata());
+                if (!arg.getRetainBomFile()) {
+                    tryDeleteBomFile(ctx, arg.getBomFileMetadata());
+                }
                 throw e;
             }
 
-            tryDeleteBomFile(ctx, arg.getBomFileMetadata());
+            if (!arg.getRetainBomFile()) {
+                tryDeleteBomFile(ctx, arg.getBomFileMetadata());
+            }
 
             ctx.logger().info("BOM import completed");
             return null;

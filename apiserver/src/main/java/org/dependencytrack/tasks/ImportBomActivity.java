@@ -45,8 +45,10 @@ import org.dependencytrack.model.ServiceComponent;
 import org.dependencytrack.notification.JdoNotificationEmitter;
 import org.dependencytrack.notification.NotificationModelConverter;
 import org.dependencytrack.persistence.QueryManager;
+import org.dependencytrack.persistence.jdbi.BomDao;
 import org.dependencytrack.persistence.jdbi.ComponentLicenseDao;
 import org.dependencytrack.persistence.jdbi.ProjectDao;
+import org.dependencytrack.persistence.jdbi.ProjectDao.OriginalBomFileMetadataRow;
 import org.dependencytrack.pkgmetadata.PackageMetadataResolutionDao;
 import org.dependencytrack.pkgmetadata.ResolvePackageMetadataWorkflow;
 import org.dependencytrack.proto.internal.workflow.v1.AnalyzeProjectWorkflowArg;
@@ -105,6 +107,7 @@ import static org.dependencytrack.parser.cyclonedx.util.ModelConverter.convertSe
 import static org.dependencytrack.parser.cyclonedx.util.ModelConverter.convertToProject;
 import static org.dependencytrack.parser.cyclonedx.util.ModelConverter.convertToProjectMetadata;
 import static org.dependencytrack.parser.cyclonedx.util.ModelConverter.flatten;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.dependencytrack.proto.internal.workflow.v1.AnalysisTrigger.ANALYSIS_TRIGGER_BOM_UPLOAD;
 
@@ -124,10 +127,12 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         private @Nullable String bomSerialNumber;
         private @Nullable Date bomTimestamp;
         private @Nullable Integer bomVersion;
+        private final @Nullable FileMetadata retainedBomFileMetadata;
 
-        private ProcessingContext(UUID token, Project project) {
+        private ProcessingContext(UUID token, Project project, @Nullable FileMetadata retainedBomFileMetadata) {
             this.token = token;
             this.project = project;
+            this.retainedBomFileMetadata = retainedBomFileMetadata;
             this.startTimeNs = System.nanoTime();
         }
     }
@@ -158,7 +163,8 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         project.setName(arg.getProjectName());
         project.setVersion(arg.getProjectVersion().isEmpty() ? null : arg.getProjectVersion());
 
-        final var processCtx = new ProcessingContext(token, project);
+        final var processCtx =
+                new ProcessingContext(token, project, arg.getRetainBomFile() ? arg.getBomFileMetadata() : null);
         try (var _ = MDC.putCloseable(MDC_PROJECT_UUID, arg.getProjectUuid());
                 var _ = MDC.putCloseable(MDC_PROJECT_NAME, arg.getProjectName());
                 var _ = MDC.putCloseable(MDC_PROJECT_VERSION, arg.getProjectVersion());
@@ -195,6 +201,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             try (final var qm = new QueryManager()) {
                 dispatchBomProcessingFailedNotification(qm, ctx, e);
             }
+            tryDeleteUncommittedRetainedBomFile(ctx);
             throw new TerminalApplicationFailureException("Failed to consume BOM", e);
         }
 
@@ -204,12 +211,13 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
 
         dispatchBomConsumedNotification(ctx);
 
+        final long bomId;
         try (var _ = MDC.putCloseable(MDC_BOM_FORMAT, BOM_FORMAT);
                 var _ = MDC.putCloseable(MDC_BOM_SPEC_VERSION, ctx.bomSpecVersion);
                 var _ = MDC.putCloseable(MDC_BOM_SERIAL_NUMBER, ctx.bomSerialNumber);
                 var _ = MDC.putCloseable(MDC_BOM_VERSION, String.valueOf(ctx.bomVersion))) {
             try {
-                processBom(ctx, consumedBom);
+                bomId = processBom(ctx, consumedBom);
             } catch (InterruptedException e) {
                 throw e;
             } catch (Throwable e) {
@@ -217,6 +225,7 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 try (final var qm = new QueryManager()) {
                     dispatchBomProcessingFailedNotification(qm, ctx, e);
                 }
+                tryDeleteUncommittedRetainedBomFile(ctx);
                 throw new TerminalApplicationFailureException("Failed to process BOM", e);
             }
         }
@@ -226,6 +235,8 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         if (!delayBomProcessedNotification) {
             dispatchBomProcessedNotification(ctx);
         }
+
+        tryDeleteOlderRetainedBomFiles(bomId);
 
         final var workflowArgBuilder = AnalyzeProjectWorkflowArg.newBuilder()
                 .setProjectUuid(ctx.project.getUuid().toString())
@@ -323,8 +334,8 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 project, projectMetadata, components, services, dependencyGraph, identitiesByBomRef, bomRefsByIdentity);
     }
 
-    private static void processBom(ProcessingContext ctx, ConsumedBom bom) throws InterruptedException {
-        useJdbiTransaction(handle -> {
+    private static long processBom(ProcessingContext ctx, ConsumedBom bom) throws InterruptedException {
+        return inJdbiTransaction(handle -> {
             final var dao = new BomImportDao(handle);
 
             final Long projectId = handle.attach(ProjectDao.class).getProjectId(ctx.project.getUuid());
@@ -376,15 +387,17 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             synchronizeComponentOccurrences(dao, projectId, bom.components());
             synchronizeComponentLicenses(dao, projectId, bom.components(), licenseIds);
 
-            dao.recordBomImport(
+            final long bomId = dao.recordBomImport(
                     projectId,
                     projectDirectDependencies,
                     BOM_FORMAT,
                     ctx.bomSpecVersion,
                     ctx.bomSerialNumber,
                     ctx.bomVersion,
-                    ctx.bomTimestamp);
+                    ctx.bomTimestamp,
+                    ctx.retainedBomFileMetadata != null ? ctx.retainedBomFileMetadata.toByteArray() : null);
             new PackageMetadataResolutionDao(handle).seedPending(projectId);
+            return bomId;
         });
     }
 
@@ -825,6 +838,38 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
                 NEW_VULNERABLE_DEPENDENCY notifications will not be emitted\
                 """, e);
             return null;
+        }
+    }
+
+    private void tryDeleteOlderRetainedBomFiles(long boundaryBomId) {
+        final List<OriginalBomFileMetadataRow> clearedFiles;
+        try {
+            clearedFiles = inJdbiTransaction(
+                    handle -> handle.attach(BomDao.class).clearOlderOriginalFileMetadata(boundaryBomId));
+        } catch (RuntimeException e) {
+            LOGGER.warn("Failed to clear older retained BOM files; Will retry with the next import", e);
+            return;
+        }
+        for (final OriginalBomFileMetadataRow clearedFile : clearedFiles) {
+            try {
+                fileStorage.delete(FileMetadata.parseFrom(clearedFile.serializedFileMetadata()));
+            } catch (IOException e) {
+                LOGGER.warn("Failed to delete older retained BOM file; Will need manual cleanup", e);
+            }
+        }
+    }
+
+    private void tryDeleteUncommittedRetainedBomFile(ProcessingContext ctx) {
+        if (ctx.retainedBomFileMetadata == null) {
+            return; // Not retained, so the workflow deletes it.
+        }
+        try {
+            fileStorage.delete(ctx.retainedBomFileMetadata);
+        } catch (IOException e) {
+            LOGGER.warn(
+                    "Failed to delete BOM file {}; Will need manual cleanup",
+                    ctx.retainedBomFileMetadata.getLocation(),
+                    e);
         }
     }
 }

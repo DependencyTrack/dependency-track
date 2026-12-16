@@ -22,6 +22,7 @@ import alpine.model.IConfigProperty.PropertyType;
 import com.google.errorprone.annotations.CompileTimeConstant;
 import org.dependencytrack.PersistenceCapableTest;
 import org.dependencytrack.common.datasource.DataSourceRegistry;
+import org.dependencytrack.dex.api.ActivityContext;
 import org.dependencytrack.dex.api.failure.TerminalApplicationFailureException;
 import org.dependencytrack.dex.engine.api.DexEngine;
 import org.dependencytrack.filestorage.api.FileStorage;
@@ -109,9 +110,11 @@ import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class ImportBomActivityTest extends PersistenceCapableTest {
 
+    private final ActivityContext ctxMock = mock(ActivityContext.class);
     private DexEngine dexEngineMock;
     private FileStorage fileStorage;
     private ImportBomActivity activity;
@@ -169,7 +172,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-1.xml");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         assertThat(getNotificationOutbox())
                 .satisfiesExactly(
@@ -318,7 +321,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8));
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         assertThat(getNotificationOutbox())
                 .satisfiesExactly(
@@ -355,7 +358,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-empty.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         assertThat(getNotificationOutbox())
                 .satisfiesExactly(
@@ -376,7 +379,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final var bomUploadToken = UUID.randomUUID();
 
         assertThatExceptionOfType(TerminalApplicationFailureException.class)
-                .isThrownBy(() -> activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken)));
+                .isThrownBy(() -> activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken)));
 
         assertThat(getNotificationOutbox()).satisfiesExactly(notification -> {
             assertThat(notification.getScope()).isEqualTo(SCOPE_PORTFOLIO);
@@ -417,7 +420,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final var bomUploadToken = UUID.randomUUID();
 
         assertThatExceptionOfType(TerminalApplicationFailureException.class)
-                .isThrownBy(() -> activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken)));
+                .isThrownBy(() -> activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken)));
     }
 
     @Test
@@ -427,7 +430,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final var bomFileMetadata = storeBomFile("bom-bloated.json");
         final var bomUploadToken = UUID.randomUUID();
 
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
 
         assertBomProcessedNotification();
 
@@ -488,7 +491,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         for (int i = 0; i < 3; i++) {
             final var bomFileMetadata = storeBomFile("bom-issue2519.xml");
             final var bomUploadToken = UUID.randomUUID();
-            activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+            activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
             assertBomProcessedNotification();
 
             // Ensure the expected amount of components is present.
@@ -545,14 +548,14 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
         assertThat(qm.getAllComponents(project)).hasSize(2);
 
         final List<String> componentRowVersionsBefore = getRowVersions("COMPONENT", project.getId());
         final List<String> metadataRowVersionsBefore = getRowVersions("PROJECT_METADATA", project.getId());
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         assertThat(getRowVersions("COMPONENT", project.getId()))
@@ -592,7 +595,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final String explicitScope = ", \"scope\": \"required\"";
         final byte[] initialBom =
                 bom.formatted(initiallyRequired ? explicitScope : "").getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(initialBom), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final List<Component> components = qm.getAllComponents(project);
@@ -623,7 +626,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         truncateNotificationOutbox();
         final byte[] reimportBom =
                 bom.formatted(initiallyRequired ? "" : explicitScope).getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(reimportBom), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final List<UUID> componentUuids = withJdbiHandle(handle -> handle.createQuery("""
@@ -689,12 +692,12 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final List<String> rowVersionsBefore = getRowVersions("SERVICECOMPONENT", project.getId());
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         assertThat(getRowVersions("SERVICECOMPONENT", project.getId()))
@@ -777,7 +780,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                             isSecondImport ? "MIT AND Apache-2.0" : "MIT OR Apache-2.0")
                     .getBytes(StandardCharsets.UTF_8);
 
-            activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+            activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
             assertBomProcessedNotification();
             qm.getPersistenceManager().evictAll();
 
@@ -845,7 +848,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                     }
                     """.formatted(authenticated, !authenticated).getBytes(StandardCharsets.UTF_8);
 
-            activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+            activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
             assertBomProcessedNotification();
             qm.getPersistenceManager().evictAll();
 
@@ -873,7 +876,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                   "version": 1
                 }
                 """.getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(bomWithoutServices), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomWithoutServices), UUID.randomUUID()));
         assertBomProcessedNotification();
         qm.getPersistenceManager().evictAll();
 
@@ -897,7 +900,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                   ]
                 }
                 """.getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(firstBom), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(firstBom), UUID.randomUUID()));
 
         final byte[] secondBomWithHighIdFirst = /* language=JSON */ """
                 {
@@ -921,8 +924,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                             SELECT 1 FROM "COMPONENT" WHERE "NAME" = 'high' FOR UPDATE
                             """).mapTo(Integer.class).one();
 
-            final Future<?> importRun =
-                    executor.submit(() -> activity.execute(null, buildArg(project, secondBomFile, UUID.randomUUID())));
+            final Future<?> importRun = executor.submit(
+                    () -> activity.execute(ctxMock, buildArg(project, secondBomFile, UUID.randomUUID())));
 
             await("Import to wait for the row with the highest ID")
                     .atMost(Duration.ofSeconds(30))
@@ -979,7 +982,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                   ]
                 }
                 """.getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(bomWithMetadataComponent), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomWithMetadataComponent), UUID.randomUUID()));
         assertBomProcessedNotification();
         qm.getPersistenceManager().refresh(project);
         assertThat(project.getDirectDependencies()).isNotNull();
@@ -999,7 +1002,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                   ]
                 }
                 """.getBytes(StandardCharsets.UTF_8);
-        activity.execute(null, buildArg(project, storeBomFile(bomWithoutMetadataComponent), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomWithoutMetadataComponent), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().refresh(project);
@@ -1040,7 +1043,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         assertThatExceptionOfType(TerminalApplicationFailureException.class)
                 .isThrownBy(() -> activity.execute(
-                        null, buildArg(project, storeBomFile(tooLongPublisherBom), UUID.randomUUID())));
+                        ctxMock, buildArg(project, storeBomFile(tooLongPublisherBom), UUID.randomUUID())));
 
         assertThat(getNotificationOutbox())
                 .anySatisfy(notification -> assertThat(notification.getGroup()).isEqualTo(GROUP_BOM_PROCESSING_FAILED));
@@ -1050,6 +1053,71 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         assertThat(project.getLastBomImport()).isNull();
         assertThat(qm.getAllComponents(project)).isEmpty();
         assertThat(getBoms(project)).isEmpty();
+    }
+
+    @Test
+    void shouldFailTerminallyWhenDeadlockOccursOnLastAttempt() throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final FileMetadata bomFileMetadata = storeBomFile("bom-1.xml");
+        when(ctxMock.isLastAttempt()).thenReturn(true);
+
+        useJdbiTransaction(handle -> handle.execute("""
+                CREATE FUNCTION test_raise_deadlock() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+                BEGIN
+                  RAISE EXCEPTION 'deadlock detected' USING ERRCODE = 'deadlock_detected';
+                END;
+                $$;
+                CREATE TRIGGER test_raise_deadlock BEFORE INSERT ON "BOM"
+                FOR EACH ROW EXECUTE FUNCTION test_raise_deadlock();
+                """));
+        try {
+            assertThatExceptionOfType(TerminalApplicationFailureException.class)
+                    .isThrownBy(() -> activity.execute(ctxMock, buildRetainedArg(project, bomFileMetadata)));
+        } finally {
+            useJdbiTransaction(handle -> handle.execute("DROP FUNCTION test_raise_deadlock() CASCADE"));
+        }
+
+        assertThat(getNotificationOutbox())
+                .extracting(Notification::getGroup)
+                .containsExactly(GROUP_BOM_CONSUMED, GROUP_BOM_PROCESSING_FAILED);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(bomFileMetadata));
+    }
+
+    @Test
+    void shouldFailTerminallyWhenBomConsumedNotificationFailsOnLastAttempt() throws Exception {
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final FileMetadata bomFileMetadata = storeBomFile("bom-1.xml");
+        when(ctxMock.isLastAttempt()).thenReturn(true);
+
+        useJdbiTransaction(handle -> handle.execute("""
+                CREATE FUNCTION test_reject_bom_consumed() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+                BEGIN
+                  IF NEW."GROUP" = 'BOM_CONSUMED' THEN
+                    RAISE EXCEPTION 'deadlock detected' USING ERRCODE = 'deadlock_detected';
+                  END IF;
+                  RETURN NEW;
+                END;
+                $$;
+                CREATE TRIGGER test_reject_bom_consumed BEFORE INSERT ON "NOTIFICATION_OUTBOX"
+                FOR EACH ROW EXECUTE FUNCTION test_reject_bom_consumed();
+                """));
+        try {
+            assertThatExceptionOfType(TerminalApplicationFailureException.class)
+                    .isThrownBy(() -> activity.execute(ctxMock, buildRetainedArg(project, bomFileMetadata)));
+        } finally {
+            useJdbiTransaction(handle -> handle.execute("DROP FUNCTION test_reject_bom_consumed() CASCADE"));
+        }
+
+        assertThat(getNotificationOutbox())
+                .extracting(Notification::getGroup)
+                .containsExactly(GROUP_BOM_PROCESSING_FAILED);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(bomFileMetadata));
     }
 
     @Test
@@ -1079,7 +1147,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 """;
 
         activity.execute(
-                null,
+                ctxMock,
                 buildArg(
                         project,
                         storeBomFile(bomTemplate.formatted("b").getBytes(StandardCharsets.UTF_8)),
@@ -1087,7 +1155,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         assertBomProcessedNotification();
 
         activity.execute(
-                null,
+                ctxMock,
                 buildArg(
                         project,
                         storeBomFile(bomTemplate.formatted("c").getBytes(StandardCharsets.UTF_8)),
@@ -1119,7 +1187,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         assertThatNoException().isThrownBy(() -> {
             final var bomFileMetadata = storeBomFile("bom-issue2859.xml");
             final var bomUploadToken = UUID.randomUUID();
-            activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+            activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         });
     }
 
@@ -1158,7 +1226,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         final List<Component> components = qm.getAllComponents(project);
@@ -1193,7 +1261,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         for (int i = 0; i < 3; i++) {
             final var bomFileMetadata = storeBomFile("bom-issue1905.json");
             final var bomUploadToken = UUID.randomUUID();
-            activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+            activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
 
             assertBomProcessedNotification();
             truncateNotificationOutbox();
@@ -1240,13 +1308,13 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         var bomFileMetadata = storeBomFile("bom-issue3309.json");
         var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         assertProjectAuthors.run();
 
         bomFileMetadata = storeBomFile("bom-issue3309.json");
         bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         assertProjectAuthors.run();
     }
@@ -1257,7 +1325,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-metadata-components.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
 
         assertThat(getNotificationOutbox())
                 .anySatisfy(notification -> assertThat(notification.getGroup()).isEqualTo(GROUP_BOM_CONSUMED))
@@ -1295,7 +1363,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final var bomUploadToken = UUID.randomUUID();
 
         final var arg = buildArg(project, bomFileMetadata, bomUploadToken);
-        new ImportBomActivity(fileStorage, dexEngineMock, /* delayBomProcessedNotification */ true).execute(null, arg);
+        new ImportBomActivity(fileStorage, dexEngineMock, /* delayBomProcessedNotification */ true)
+                .execute(ctxMock, arg);
         assertThat(getNotificationOutbox())
                 .satisfiesExactly(
                         // BOM_PROCESSED notification should not have been sent.
@@ -1310,7 +1379,8 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final var bomUploadToken = UUID.randomUUID();
 
         final var arg = buildArg(project, bomFileMetadata, bomUploadToken);
-        new ImportBomActivity(fileStorage, dexEngineMock, /* delayBomProcessedNotification */ true).execute(null, arg);
+        new ImportBomActivity(fileStorage, dexEngineMock, /* delayBomProcessedNotification */ true)
+                .execute(ctxMock, arg);
         // BOM_PROCESSED notification should not have been sent eagerly.
         // It will be dispatched by DelayedBomProcessedNotificationEmitter
         // when the AnalyzeProjectWorkflow completes.
@@ -1325,7 +1395,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-no-purl.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1348,7 +1418,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-custom-license.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1419,7 +1489,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-license-expression.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1484,7 +1554,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8));
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         final List<Component> components = qm.getAllComponents(project);
@@ -1524,7 +1594,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-license-expression-single-license.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1546,7 +1616,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-invalid-license-expression.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1606,7 +1676,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(qm.getAllComponents(project)).satisfiesExactly(component -> {
@@ -1658,7 +1728,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         var bomFileMetadata = storeBomFile(existingBomBytes);
         var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(qm.getAllComponents(project)).satisfiesExactly(component -> {
@@ -1694,7 +1764,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         bomFileMetadata = storeBomFile(updatedBomBytes);
         bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         qm.getPersistenceManager().evictAll();
 
@@ -1762,7 +1832,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         var bomFileMetadata = storeBomFile(existingBomBytes);
         var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(qm.getAllComponents(project)).satisfiesExactly(component -> {
@@ -1792,7 +1862,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         bomFileMetadata = storeBomFile(updatedBomBytes);
         bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         qm.getPersistenceManager().evictAll();
 
@@ -1820,7 +1890,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-service.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         assertThat(getNotificationOutbox())
@@ -1838,7 +1908,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-metadata-tool-deprecated.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().refresh(project);
@@ -1862,7 +1932,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-metadata-tool.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().refresh(project);
@@ -1894,7 +1964,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final Project project = qm.createProject("Acme Example", null, "1.0", null, null, null, null, false);
         final var bomFileMetadata = storeBomFile("bom-metadata-timestamp.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         var boms = getBoms(project);
@@ -1937,7 +2007,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes());
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().refresh(component);
@@ -1965,7 +2035,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-component-property.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().refresh(component);
@@ -2021,7 +2091,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8));
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2076,7 +2146,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2118,7 +2188,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         var bomFileMetadata = storeBomFile(bomBytes);
         var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         final UUID clonedProjectUuid = inJdbiTransaction(handle -> handle.attach(ProjectDao.class)
@@ -2152,7 +2222,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         bomFileMetadata = storeBomFile(bomBytes);
         bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(clonedProject, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(clonedProject, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2179,7 +2249,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         for (String bom : boms) {
             final var bomFileMetadata = storeBomFile(bom);
             final var bomUploadToken = UUID.randomUUID();
-            activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+            activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
             assertBomProcessedNotification();
             qm.getPersistenceManager().evictAll();
             final List<Component> components = qm.getAllComponents(project);
@@ -2204,7 +2274,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-issue3935-manufacturer.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         qm.getPersistenceManager().refresh(project);
 
@@ -2237,7 +2307,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-issue3935-manufacturer.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         // Evict so the pre-persisted ProjectMetadata instance isn't served from the cache.
@@ -2258,7 +2328,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile("bom-issue4455.json");
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
         qm.getPersistenceManager().refresh(project);
 
@@ -2354,7 +2424,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         final List<Component> components = qm.getAllComponents(project);
@@ -2433,7 +2503,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 """.getBytes(StandardCharsets.UTF_8);
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2476,7 +2546,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2521,7 +2591,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2598,7 +2668,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
 
         final var bomFileMetadata = storeBomFile(bomBytes);
         final var bomUploadToken = UUID.randomUUID();
-        activity.execute(null, buildArg(project, bomFileMetadata, bomUploadToken));
+        activity.execute(ctxMock, buildArg(project, bomFileMetadata, bomUploadToken));
         assertBomProcessedNotification();
 
         qm.getPersistenceManager().evictAll();
@@ -2659,7 +2729,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final Component component = qm.getAllComponents(project).stream()
@@ -2725,7 +2795,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final List<Component> components = qm.getAllComponents(project);
@@ -2789,7 +2859,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         assertThat(qm.getAllComponents(project))
@@ -2831,7 +2901,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final Component component = qm.getAllComponents(project).getFirst();
@@ -2880,7 +2950,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
         qm.getPersistenceManager().evictAll();
 
@@ -2925,7 +2995,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
 
         final Component component = qm.getAllComponents(project).getFirst();
@@ -2966,7 +3036,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 """;
 
         activity.execute(
-                null,
+                ctxMock,
                 buildArg(
                         project,
                         storeBomFile(bomTemplate
@@ -2976,7 +3046,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final List<String> rowVersionsBefore = getLicenseRowVersions();
 
         activity.execute(
-                null,
+                ctxMock,
                 buildArg(
                         project,
                         storeBomFile(bomTemplate
@@ -3009,7 +3079,7 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 }
                 """.getBytes(StandardCharsets.UTF_8);
 
-        activity.execute(null, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
         assertBomProcessedNotification();
         qm.getPersistenceManager().evictAll();
 
@@ -3072,9 +3142,9 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
 
         final FileMetadata firstBomFile = storeBomFile("bom-1.xml");
-        activity.execute(null, buildRetainedArg(project, firstBomFile));
+        activity.execute(ctxMock, buildRetainedArg(project, firstBomFile));
         final FileMetadata secondBomFile = storeBomFile("bom-1.xml");
-        activity.execute(null, buildRetainedArg(project, secondBomFile));
+        activity.execute(ctxMock, buildRetainedArg(project, secondBomFile));
 
         assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, secondBomFile.toByteArray());
         assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));
@@ -3086,9 +3156,9 @@ class ImportBomActivityTest extends PersistenceCapableTest {
         final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
 
         final FileMetadata firstBomFile = storeBomFile("bom-1.xml");
-        activity.execute(null, buildRetainedArg(project, firstBomFile));
+        activity.execute(ctxMock, buildRetainedArg(project, firstBomFile));
         final FileMetadata secondBomFile = storeBomFile("bom-1.xml");
-        activity.execute(null, buildArg(project, secondBomFile, UUID.randomUUID()));
+        activity.execute(ctxMock, buildArg(project, secondBomFile, UUID.randomUUID()));
 
         assertThat(getOriginalFileMetadataOfBoms(project)).containsExactly(null, null);
         assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(firstBomFile));

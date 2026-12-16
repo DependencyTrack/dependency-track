@@ -37,6 +37,7 @@ import org.dependencytrack.model.Component;
 import org.dependencytrack.model.Project;
 import org.dependencytrack.notification.NotificationScope;
 import org.dependencytrack.notification.proto.v1.BomProcessingFailedSubject;
+import org.dependencytrack.notification.proto.v1.Notification;
 import org.dependencytrack.persistence.DatabaseSeedingInitTask;
 import org.dependencytrack.persistence.jdbi.BomDao;
 import org.dependencytrack.proto.internal.workflow.v1.DeleteFilesArgument;
@@ -160,6 +161,50 @@ class ImportBomWorkflowTest extends PersistenceCapableTest {
         try (final var ignored = fileStorage.get(bomFileMetadata)) {}
 
         assertThat(getLatestOriginalFileMetadata(project)).containsExactly(bomFileMetadata.toByteArray());
+    }
+
+    @Test
+    void shouldRetryImportAfterDeadlock() throws Exception {
+        final Project project = qm.createProject("Acme Example", null, "1.0", null, null, null, null, false);
+        final var bomFileMetadata = storeBomFile("bom-1.xml");
+
+        useJdbiTransaction(handle -> handle.execute("""
+            CREATE SEQUENCE test_import_attempt;
+            CREATE FUNCTION test_deadlock_first_attempt() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+            BEGIN
+              IF NEXTVAL('test_import_attempt') = 1 THEN
+                RAISE EXCEPTION 'deadlock detected' USING ERRCODE = 'deadlock_detected';
+              END IF;
+              RETURN NEW;
+            END;
+            $$;
+            CREATE TRIGGER test_deadlock_first_attempt BEFORE INSERT ON "BOM"
+            FOR EACH ROW EXECUTE FUNCTION test_deadlock_first_attempt();
+            """));
+        try {
+            final var runId = startWorkflow(project, bomFileMetadata, true);
+            workflowTest.awaitRunStatus(runId, WorkflowRunStatus.COMPLETED, Duration.ofSeconds(60));
+
+            final long attempts = withJdbiHandle(
+                    handle -> handle.createQuery("""
+                        SELECT last_value FROM test_import_attempt
+                        """).mapTo(long.class).one());
+            assertThat(attempts).isEqualTo(2);
+        } finally {
+            useJdbiTransaction(handle -> handle.execute("""
+                DROP FUNCTION test_deadlock_first_attempt() CASCADE;
+                DROP SEQUENCE test_import_attempt;
+                """));
+        }
+
+        assertThat(getNotificationOutbox())
+                .extracting(Notification::getGroup)
+                .contains(GROUP_BOM_PROCESSED)
+                .doesNotContain(GROUP_BOM_PROCESSING_FAILED);
+        assertThat(qm.getAllComponents(project)).hasSize(1);
+        assertThat(countBoms(project)).isEqualTo(1);
+
+        try (final var _ = fileStorage.get(bomFileMetadata)) {}
     }
 
     @Test

@@ -208,6 +208,8 @@ class NotificationRuleResourceTest extends ResourceTest {
     void shouldCreateNotificationRuleWithAllOptionalFields() {
         initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION_CREATE);
 
+        final String filterExpression = "group == 1" + " && group == 1".repeat(20);
+
         // Non-default values for every optional field.
         final Response response = jersey.target(V1_NOTIFICATION_RULE)
                 .request()
@@ -225,9 +227,9 @@ class NotificationRuleResourceTest extends ResourceTest {
                           "logSuccessfulPublish": true,
                           "notifyOn": ["NEW_VULNERABILITY", "POLICY_VIOLATION"],
                           "publisherConfig": "{\\"destinationUrl\\":\\"https://hooks.example.com/custom\\"}",
-                          "filterExpression": "group == 1"
+                          "filterExpression": "%s"
                         }
-                        """.formatted(publisher.getUuid())));
+                        """.formatted(publisher.getUuid(), filterExpression)));
         assertThat(response.getStatus()).isEqualTo(201);
 
         final JsonObject responseJson = parseJsonObject(response);
@@ -258,10 +260,10 @@ class NotificationRuleResourceTest extends ResourceTest {
                           },
                           "publisherConfig": "{\\"destinationUrl\\":\\"https://hooks.example.com/custom\\"}",
                           "triggerType": "EVENT",
-                          "filterExpression": "group == 1",
+                          "filterExpression": "%s",
                           "uuid": "${json-unit.any-string}"
                         }
-                        """);
+                        """.formatted(filterExpression));
 
         // Bypass the cache to check what was actually persisted.
         qm.getPersistenceManager().evictAll();
@@ -272,7 +274,7 @@ class NotificationRuleResourceTest extends ResourceTest {
         assertThat(rule.isLogSuccessfulPublish()).isTrue();
         assertThat(rule.getNotifyOn())
                 .containsExactlyInAnyOrder(NotificationGroup.NEW_VULNERABILITY, NotificationGroup.POLICY_VIOLATION);
-        assertThat(rule.getFilterExpression()).isEqualTo("group == 1");
+        assertThat(rule.getFilterExpression()).isEqualTo(filterExpression);
         assertThatJson(rule.getPublisherConfig()).isEqualTo(/* language=JSON */ """
                 {
                   "destinationUrl": "https://hooks.example.com/custom"

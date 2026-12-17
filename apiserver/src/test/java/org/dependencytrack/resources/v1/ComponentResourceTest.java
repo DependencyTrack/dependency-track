@@ -911,7 +911,11 @@ public class ComponentResourceTest extends ResourceTest {
         component.setClassifier(Classifier.LIBRARY);
         component.setLicense("License A");
         qm.createComponent(component, false);
-        useJdbiHandle(handle -> handle.attach(ComponentLicenseDao.class).replaceAll(component));
+        useJdbiHandle(handle -> handle.attach(ComponentLicenseDao.class)
+                .replaceComponentLicenses(
+                        List.of(component.getId()),
+                        List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                                component.getId(), null, "License A", null, null, 1, "DECLARED"))));
         assertThat(getLicenseRowVersions(component.getId())).hasSize(1);
 
         final var jsonComponent = new Component();
@@ -940,7 +944,11 @@ public class ComponentResourceTest extends ResourceTest {
         component.setClassifier(Classifier.LIBRARY);
         component.setLicense("License A");
         qm.createComponent(component, false);
-        useJdbiHandle(handle -> handle.attach(ComponentLicenseDao.class).replaceAll(component));
+        useJdbiHandle(handle -> handle.attach(ComponentLicenseDao.class)
+                .replaceComponentLicenses(
+                        List.of(component.getId()),
+                        List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                                component.getId(), null, "License A", null, null, 1, "DECLARED"))));
         final List<String> licenseRowVersionsBefore = getLicenseRowVersions(component.getId());
 
         final var jsonComponent = new Component();

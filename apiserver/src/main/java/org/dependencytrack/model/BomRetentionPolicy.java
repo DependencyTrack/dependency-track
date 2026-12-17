@@ -18,6 +18,9 @@
  */
 package org.dependencytrack.model;
 
+/**
+ * @since 5.3.0
+ */
 public enum BomRetentionPolicy {
     LATEST_ONLY,
     AGE_BASED

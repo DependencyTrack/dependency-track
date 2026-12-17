@@ -1,0 +1,78 @@
+# This file is part of Dependency-Track.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OWASP Foundation. All Rights Reserved.
+type: object
+properties:
+  uuid:
+    type: string
+    format: uuid
+  status:
+    type: string
+    description: >-
+      Status of the export.
+      `COMPLETED_WITH_ERRORS` means that the content is available,
+      but some projects could not be exported.
+    enum:
+    - QUEUED
+    - RUNNING
+    - COMPLETED
+    - COMPLETED_WITH_ERRORS
+    - FAILED
+  format:
+    $ref: "./sbom-export-format.yaml"
+  variant:
+    $ref: "./sbom-export-variant.yaml"
+  spec_version:
+    type: string
+    description: CycloneDX specification version of the exported SBOMs. Absent for the `CSV` format.
+    example: "1.6"
+  projects_total:
+    type: integer
+    format: int64
+    description: Number of projects in the export.
+  projects_exported:
+    type: integer
+    format: int64
+    description: Number of projects whose SBOM was exported.
+  projects_skipped:
+    type: integer
+    format: int64
+    description: Number of projects that were deleted before they could be exported.
+  projects_failed:
+    type: integer
+    format: int64
+    description: Number of projects whose SBOM could not be exported.
+  created_at:
+    $ref: "../../../shared/schemas/timestamp.yaml"
+  started_at:
+    $ref: "../../../shared/schemas/timestamp.yaml"
+  completed_at:
+    $ref: "../../../shared/schemas/timestamp.yaml"
+  expires_at:
+    $ref: "../../../shared/schemas/timestamp.yaml"
+  failure_reason:
+    type: string
+    description: Reason why the export failed.
+required:
+- uuid
+- status
+- format
+- variant
+- projects_total
+- projects_exported
+- projects_skipped
+- projects_failed
+- created_at

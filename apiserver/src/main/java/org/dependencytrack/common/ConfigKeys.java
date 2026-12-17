@@ -48,6 +48,7 @@ public final class ConfigKeys {
 
     public static final String OUTBOUND_ALLOWED_DESTINATIONS = "dt.outbound.allowed-destinations";
 
+    public static final String SBOM_EXPORT_RETENTION_MS = "dt.sbom-export.retention-ms";
     public static final String TASK_SCHEDULER_ENABLED = "dt.task-scheduler.enabled";
     public static final String TASK_SCHEDULER_THREADS = "dt.task-scheduler.threads";
     public static final String TASK_SCHEDULER_POLL_INTERVAL_MS = "dt.task-scheduler.poll-interval-ms";
@@ -71,6 +72,7 @@ public final class ConfigKeys {
             "dt.task.portfolio-analysis.max-analysis-age-ms";
     public static final String TASK_PORTFOLIO_METRICS_UPDATE_CRON = "dt.task.portfolio-metrics-update.cron";
     public static final String TASK_PROJECT_MAINTENANCE_CRON = "dt.task.project-maintenance.cron";
+    public static final String TASK_SBOM_EXPORT_MAINTENANCE_CRON = "dt.task.sbom-export-maintenance.cron";
     public static final String TASK_TAG_MAINTENANCE_CRON = "dt.task.tag-maintenance.cron";
     public static final String TASK_VULN_DATABASE_MAINTENANCE_CRON = "dt.task.vuln-database-maintenance.cron";
     public static final String TASK_VULN_METRICS_UPDATE_CRON = "dt.task.vuln-metrics-update.cron";

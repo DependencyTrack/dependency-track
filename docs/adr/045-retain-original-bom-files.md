@@ -273,6 +273,75 @@ Retaining original documents increases the amount of potentially sensitive
 project data at rest. Operators must apply suitable access controls,
 encryption, backups, and lifecycle policies to their FileStorage provider.
 
+## Follow-up (2026-12-10)
+
+This follow-up adds two capabilities on top of the original decision:
+listing the BOMs of a project with retrieval of a specific retained
+document, and an age-based retention policy. The storage of complete file
+metadata on the BOM record (solution A) and the order of cleanup, which
+clears references before it deletes files (solution F), are unchanged.
+
+Two V2 endpoints were added to the Projects resource. One lists every BOM
+imported into a project, newest first and with pagination. It includes
+imports whose documents were not retained, and it states for each import
+whether its document can be downloaded. The other returns the retained
+document of a specific import of the project. Both require
+`VIEW_PORTFOLIO` and access to the project, and both follow the same
+rules as the latest-document endpoint. This replaces the statement that
+the endpoint will not list imports or retrieve an older document, and
+historical retrieval is no longer outside this decision.
+
+Retention now has a policy setting with two values. `LATEST_ONLY` is the
+default and keeps the behavior of the original decision. `AGE_BASED`
+keeps retained documents until they reach a configured age. The age is
+measured in days from the import, defaults to 90, and must be between 1
+and 1825 days, which is five years. This replaces the statement that
+there is no setting besides enabling retention. Retention itself stays
+disabled by default, so the policy only takes effect once an operator
+enables retention.
+
+Age-based retention never expires the newest retained document of a
+project, so the latest document of a project always remains available.
+Without this rule, the latest-document endpoint would return not found
+once the newest document passed its age. A file is also kept while
+another document of the same project still references it and is either
+not expired or the newest document. There is no setting to turn this
+rule off.
+
+Under `AGE_BASED`, the newest retained document can be older than the
+latest import, for example when the latest import was not retained. The
+latest-document endpoint then serves that older document. Under
+`LATEST_ONLY`, the original guarantee still holds: the endpoint never
+serves a document older than the latest import.
+
+Each policy has one cleanup path, and both reuse the existing mechanisms.
+`LATEST_ONLY` is still enforced during import, as in the original
+decision. Under `AGE_BASED`, imports no longer clear older documents.
+Instead, a daily maintenance task clears the references of expired
+documents in small batches. After each batch commits, it schedules the
+deletion of their files in the existing file deletion workflow, as
+project deletion does. No new workflow is added. This replaces the
+statement that there is no scheduled cleanup task.
+
+When retention is disabled, new uploads are not retained, and the next
+import of a project still removes its older documents under both
+policies. The maintenance task does nothing while retention is disabled
+or while the policy is `LATEST_ONLY`. Switching from `AGE_BASED` to
+`LATEST_ONLY` therefore takes effect at the next import of each project.
+A project that is not imported again keeps its documents until it is
+imported or deleted.
+
+With `AGE_BASED`, each project can store one document per retained
+import within the configured age, plus its newest document. Storage
+therefore grows with the import frequency and the configured age, up to
+five years. Operators must plan storage capacity for this. The trade-offs
+of the original decision still apply: cleanup can leave orphaned files,
+for example when the deletion workflow runs out of retries.
+
+An option to expire the newest document, per-project policies, retention
+overrides at upload time, and orphan garbage collection remain outside
+this decision.
+
 [ADR 004]: ./004-file-storage-plugin.md
 [Discussion 6133]: https://github.com/DependencyTrack/dependency-track/discussions/6133#discussioncomment-16909921
 [Issue 877]: https://github.com/DependencyTrack/dependency-track/issues/877

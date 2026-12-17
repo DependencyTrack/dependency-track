@@ -534,7 +534,7 @@ public class ProjectDaoTest extends PersistenceCapableTest {
     }
 
     @Test
-    public void testDeleteExcessProjectVersionsBreaksTimestampTiesById() {
+    public void testDeleteExcessProjectVersionsBreaksTimestampTiesById() throws Exception {
         final Date inactiveSince = Date.from(Instant.parse("2026-01-01T00:00:00Z"));
 
         final var lowerIdProject = new Project();
@@ -552,13 +552,36 @@ public class ProjectDaoTest extends PersistenceCapableTest {
         assertThat(higherIdProject.getId()).isGreaterThan(lowerIdProject.getId());
 
         final ProjectDao.ProjectDeletionResult<ProjectDao.DeletedProject> result = inJdbiTransaction(
-                handle -> handle.attach(ProjectDao.class).deleteExcessProjectVersionsWithOriginalBomFiles(1, 25));
+                handle -> handle.attach(ProjectDao.class).deleteExcessProjectVersionsWithOriginalBomFiles(1, 25, 1000));
 
         assertThat(result.deletedProjects())
                 .extracting(ProjectDao.DeletedProject::uuid)
                 .containsExactly(lowerIdProject.getUuid());
         assertThat(projectDao.getProjectId(lowerIdProject.getUuid())).isNull();
         assertThat(projectDao.getProjectId(higherIdProject.getUuid())).isEqualTo(higherIdProject.getId());
+    }
+
+    @Test
+    public void shouldThrowWhenInterruptedBeforeDeletingComponents() {
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setInactiveSince(Date.from(Instant.parse("2026-01-01T00:00:00Z")));
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        qm.persist(component);
+
+        useJdbiTransaction(handle -> {
+            final var dao = handle.attach(ProjectDao.class);
+
+            Thread.currentThread().interrupt();
+            assertThatExceptionOfType(InterruptedException.class)
+                    .isThrownBy(() -> dao.deleteInactiveProjectsWithOriginalBomFiles(Instant.now(), 25, 1000));
+        });
+
+        assertThat(projectDao.getProjectId(project.getUuid())).isEqualTo(project.getId());
     }
 
     @Test

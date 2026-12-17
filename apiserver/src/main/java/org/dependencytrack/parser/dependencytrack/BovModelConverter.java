@@ -86,6 +86,8 @@ public final class BovModelConverter {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(BovModelConverter.class);
     private static final Pattern EFFECTIVELY_ZERO_PATTERN = Pattern.compile("^0(\\.0)*$");
+    private static final int MAX_PURL_LENGTH = 1024;
+    private static final int MAX_PURL_COMPONENT_LENGTH = 255;
     static final String TITLE_PROPERTY_NAME = "dependency-track:vuln:title";
 
     private BovModelConverter() {}
@@ -629,29 +631,64 @@ public final class BovModelConverter {
         if (affectedComponent.hasPurl()) {
             try {
                 final PackageURL purl = new PackageURL(affectedComponent.getPurl());
+                final String purlType = purl.getType();
+                final String purlNamespace = purl.getNamespace();
+                final String purlName = PurlUtil.normalizedName(purl);
+                final String purlVersion = purl.getVersion();
+                final String purlQualifiers = PurlUtil.serializeQualifiers(purl);
+                final String purlSubpath = purl.getSubpath();
+                final String canonicalPurl = purl.canonicalize();
 
-                final var vs = new VulnerableSoftware();
-                vs.setPurlType(purl.getType());
-                vs.setPurlNamespace(purl.getNamespace());
-                vs.setPurlName(PurlUtil.normalizedName(purl));
-                vs.setPurlVersion(purl.getVersion());
-                vs.setPurlQualifiers(PurlUtil.serializeQualifiers(purl));
-                vs.setPurlSubpath(purl.getSubpath());
-                vs.setPurl(purl.canonicalize());
-                vs.setVersion(version);
-                vs.setVersionStartIncluding(versionStartIncluding);
-                vs.setVersionStartExcluding(versionStartExcluding);
-                vs.setVersionEndIncluding(versionEndIncluding);
-                vs.setVersionEndExcluding(versionEndExcluding);
-                vs.setVulnerable(true);
+                if (exceedsMaxLength(canonicalPurl, MAX_PURL_LENGTH)
+                        || anyExceedsMaxLength(
+                                MAX_PURL_COMPONENT_LENGTH,
+                                purlType,
+                                purlNamespace,
+                                purlName,
+                                purlVersion,
+                                purlQualifiers,
+                                purlSubpath)) {
+                    LOGGER.warn(
+                            "PURL '{}' for {} exceeds database column length limits; Skipping",
+                            affectedComponent.getPurl(),
+                            vulnId);
+                } else {
+                    final var vs = new VulnerableSoftware();
+                    vs.setPurlType(purlType);
+                    vs.setPurlNamespace(purlNamespace);
+                    vs.setPurlName(purlName);
+                    vs.setPurlVersion(purlVersion);
+                    vs.setPurlQualifiers(purlQualifiers);
+                    vs.setPurlSubpath(purlSubpath);
+                    vs.setPurl(canonicalPurl);
+                    vs.setVersion(version);
+                    vs.setVersionStartIncluding(versionStartIncluding);
+                    vs.setVersionStartExcluding(versionStartExcluding);
+                    vs.setVersionEndIncluding(versionEndIncluding);
+                    vs.setVersionEndExcluding(versionEndExcluding);
+                    vs.setVulnerable(true);
 
-                vsList.add(vs);
+                    vsList.add(vs);
+                }
             } catch (MalformedPackageURLException e) {
                 LOGGER.warn("Failed to parse PURL from '{}' for {}; Skipping", affectedComponent.getPurl(), vulnId, e);
             }
         }
 
         return vsList;
+    }
+
+    private static boolean exceedsMaxLength(@Nullable String value, int maxLength) {
+        return value != null && value.length() > maxLength;
+    }
+
+    private static boolean anyExceedsMaxLength(int maxLength, @Nullable String... values) {
+        for (final String value : values) {
+            if (exceedsMaxLength(value, maxLength)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static Predicate<VulnerableSoftware> distinctIgnoringDatastoreIdentity() {

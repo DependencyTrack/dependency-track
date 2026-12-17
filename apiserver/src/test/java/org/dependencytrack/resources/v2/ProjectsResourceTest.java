@@ -2536,8 +2536,6 @@ public class ProjectsResourceTest extends ResourceTest {
         assertThat(responseJson.getJsonArray("items"))
                 .extracting(item -> item.asJsonObject().getString("uuid"))
                 .containsExactly(newerBomUuid.toString(), olderBomUuid.toString());
-        // The total is counted by the same query that applies the project ACL condition,
-        // so it must include the BOMs of a project the principal has access to.
         assertThatJson(responseJson.getJsonObject("total").toString()).isEqualTo(/* language=JSON */ """
                 {
                   "count": 2,

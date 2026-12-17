@@ -248,8 +248,7 @@ public class BomDaoTest extends PersistenceCapableTest {
         final long d = persistBomImportedAt(project, null, importedAt);
         final long e = persistBomImportedAt(project, null, importedAt.plusSeconds(60));
 
-        // With a limit of 2, the first page ends between d and c, and the second page
-        // ends between c and b, i.e. both page boundaries fall within the same import timestamp.
+        // A limit of 2 puts both page boundaries within the same import timestamp.
         final var pages = new ArrayList<Page<ProjectBomRow>>();
         @Nullable String pageToken = null;
         do {
@@ -379,10 +378,7 @@ public class BomDaoTest extends PersistenceCapableTest {
                 .isNull();
     }
 
-    /// Lists BOMs in system context, i.e. without a principal, where the project ACL condition resolves to `TRUE`.
-    ///
-    /// Uses `JdbiFactory.withJdbiHandle` rather than the shared handle,
-    /// because only request-aware handles define `apiProjectAclCondition`.
+    // Only request-aware handles define apiProjectAclCondition, so this can't use the shared handle.
     private static Page<ProjectBomRow> listProjectBoms(
             final UUID projectUuid, final int limit, final @Nullable String pageToken) {
         return withJdbiHandle(handle -> handle.attach(BomDao.class).listProjectBoms(projectUuid, limit, pageToken));

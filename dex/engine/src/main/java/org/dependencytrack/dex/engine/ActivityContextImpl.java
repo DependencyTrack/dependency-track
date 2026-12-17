@@ -34,4 +34,9 @@ final class ActivityContextImpl implements ActivityContext {
     public UUID workflowRunId() {
         return task.id().workflowRunId();
     }
+
+    @Override
+    public boolean isLastAttempt() {
+        return task.attempt() == task.retryPolicy().maxAttempts();
+    }
 }

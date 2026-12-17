@@ -54,6 +54,7 @@ import org.dependencytrack.pkgmetadata.ResolvePackageMetadataWorkflow;
 import org.dependencytrack.proto.internal.workflow.v1.AnalyzeProjectWorkflowArg;
 import org.dependencytrack.proto.internal.workflow.v1.ImportBomArg;
 import org.dependencytrack.proto.internal.workflow.v1.VulnAnalysisWorkflowContext;
+import org.dependencytrack.support.jdbi.exception.TransientSqlErrors;
 import org.dependencytrack.util.InternalComponentIdentifier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -123,16 +124,19 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         private final UUID token;
         private final Project project;
         private final long startTimeNs;
+        private final boolean isLastAttempt;
         private @Nullable String bomSpecVersion;
         private @Nullable String bomSerialNumber;
         private @Nullable Date bomTimestamp;
         private @Nullable Integer bomVersion;
         private final @Nullable FileMetadata retainedBomFileMetadata;
 
-        private ProcessingContext(UUID token, Project project, @Nullable FileMetadata retainedBomFileMetadata) {
+        private ProcessingContext(
+                UUID token, Project project, @Nullable FileMetadata retainedBomFileMetadata, boolean isLastAttempt) {
             this.token = token;
             this.project = project;
             this.retainedBomFileMetadata = retainedBomFileMetadata;
+            this.isLastAttempt = isLastAttempt;
             this.startTimeNs = System.nanoTime();
         }
     }
@@ -163,8 +167,8 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         project.setName(arg.getProjectName());
         project.setVersion(arg.getProjectVersion().isEmpty() ? null : arg.getProjectVersion());
 
-        final var processCtx =
-                new ProcessingContext(token, project, arg.getRetainBomFile() ? arg.getBomFileMetadata() : null);
+        final var processCtx = new ProcessingContext(
+                token, project, arg.getRetainBomFile() ? arg.getBomFileMetadata() : null, ctx.isLastAttempt());
         try (var _ = MDC.putCloseable(MDC_PROJECT_UUID, arg.getProjectUuid());
                 var _ = MDC.putCloseable(MDC_PROJECT_NAME, arg.getProjectName());
                 var _ = MDC.putCloseable(MDC_PROJECT_VERSION, arg.getProjectVersion());
@@ -209,22 +213,32 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
             throw new InterruptedException("Interrupted before the BOM could be processed");
         }
 
-        dispatchBomConsumedNotification(ctx);
-
         final long bomId;
         try (var _ = MDC.putCloseable(MDC_BOM_FORMAT, BOM_FORMAT);
                 var _ = MDC.putCloseable(MDC_BOM_SPEC_VERSION, ctx.bomSpecVersion);
                 var _ = MDC.putCloseable(MDC_BOM_SERIAL_NUMBER, ctx.bomSerialNumber);
                 var _ = MDC.putCloseable(MDC_BOM_VERSION, String.valueOf(ctx.bomVersion))) {
             try {
+                dispatchBomConsumedNotification(ctx);
                 bomId = processBom(ctx, consumedBom);
             } catch (InterruptedException e) {
                 throw e;
             } catch (Throwable e) {
+                if (Thread.interrupted()) {
+                    final var interruptedException =
+                            new InterruptedException("Interrupted while the BOM was being processed");
+                    interruptedException.initCause(e);
+                    throw interruptedException;
+                }
+                if (TransientSqlErrors.isTransient(e) && !ctx.isLastAttempt) {
+                    throw e;
+                }
+
                 LOGGER.error("Failed to process BOM", e);
                 try (final var qm = new QueryManager()) {
                     dispatchBomProcessingFailedNotification(qm, ctx, e);
                 }
+
                 tryDeleteUncommittedRetainedBomFile(ctx);
                 throw new TerminalApplicationFailureException("Failed to process BOM", e);
             }

@@ -77,6 +77,7 @@ import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -1499,13 +1500,15 @@ class DexEngineImplTest {
     void shouldRetryFailingActivity() {
         final var retryPolicy =
                 RetryPolicy.ofDefault().withMaxDelay(Duration.ofMillis(10)).withMaxAttempts(3);
+        final var lastAttemptFlags = new CopyOnWriteArrayList<Boolean>();
 
         registerWorkflow("test", (ctx, arg) -> {
             ctx.callActivity("abc", ACTIVITY_TASK_QUEUE, null, voidConverter(), stringConverter(), retryPolicy)
                     .await();
             return null;
         });
-        registerActivity("abc", voidConverter(), stringConverter(), (_, _) -> {
+        registerActivity("abc", voidConverter(), stringConverter(), (ctx, _) -> {
+            lastAttemptFlags.add(ctx.isLastAttempt());
             throw new IllegalStateException();
         });
         registerWorkflowWorker("workflow-worker", 1);
@@ -1515,6 +1518,8 @@ class DexEngineImplTest {
         final UUID runId = engine.createRun(new CreateWorkflowRunRequest<>("test", 1));
 
         awaitRunStatus(runId, WorkflowRunStatus.FAILED);
+
+        assertThat(lastAttemptFlags).containsExactly(false, false, true);
 
         final Stream<WorkflowEvent> historyEvents =
                 engine.listRunHistory(new ListWorkflowRunHistoryRequest(runId).withLimit(20)).items().stream()

@@ -243,7 +243,7 @@ public class NotificationRule implements Serializable {
     private Boolean scheduleSkipUnchanged;
 
     @Persistent
-    @Column(name = "FILTER_EXPRESSION", allowsNull = "true")
+    @Column(name = "FILTER_EXPRESSION", jdbcType = "CLOB", allowsNull = "true")
     @JsonDeserialize(using = TrimmedStringDeserializer.class)
     private String filterExpression;
 

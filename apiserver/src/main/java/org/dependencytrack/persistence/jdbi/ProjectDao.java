@@ -62,6 +62,7 @@ import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Gatherers;
 
 import static org.dependencytrack.util.PersistenceUtil.escapeLikePattern;
 
@@ -1142,23 +1143,37 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
             List<byte[]> originalBomFilesMetadata) {}
 
     default ProjectDeletionResult<DeletedProject> deleteInactiveProjectsWithOriginalBomFiles(
-            final Instant retentionCutOff, final int batchSize) {
+            final Instant retentionCutOff, final int batchSize, final int componentBatchSize)
+            throws InterruptedException {
         final List<UUID> projectUuids = getInactiveProjectUuidsForDeletion(retentionCutOff, batchSize);
 
-        return deleteMaintenanceProjectsWithOriginalBomFiles(projectUuids);
+        return deleteMaintenanceProjectsWithOriginalBomFiles(projectUuids, componentBatchSize);
     }
 
     default ProjectDeletionResult<DeletedProject> deleteExcessProjectVersionsWithOriginalBomFiles(
-            final int versionCountThreshold, final int batchSize) {
+            final int versionCountThreshold, final int batchSize, final int componentBatchSize)
+            throws InterruptedException {
         final List<UUID> projectUuids = getExcessProjectVersionUuidsForDeletion(versionCountThreshold, batchSize);
 
-        return deleteMaintenanceProjectsWithOriginalBomFiles(projectUuids);
+        return deleteMaintenanceProjectsWithOriginalBomFiles(projectUuids, componentBatchSize);
     }
 
     private ProjectDeletionResult<DeletedProject> deleteMaintenanceProjectsWithOriginalBomFiles(
-            final List<UUID> projectUuids) {
+            final List<UUID> projectUuids, final int componentBatchSize) throws InterruptedException {
         if (projectUuids.isEmpty()) {
             return new ProjectDeletionResult<>(List.of(), List.of());
+        }
+
+        // Deleting the projects alone would cascade to all of their components in a single, unbounded statement.
+        final List<Long> componentIds = getMaintenanceProjectComponentIds(projectUuids);
+        for (final List<Long> batch : (Iterable<List<Long>>) () -> componentIds.stream()
+                .gather(Gatherers.windowFixed(componentBatchSize))
+                .iterator()) {
+            if (Thread.interrupted()) {
+                throw new InterruptedException("Interrupted before all components could be deleted");
+            }
+
+            deleteComponents(batch);
         }
 
         final List<DeletedProject> deletedProjects = deleteMaintenanceProjects(projectUuids);
@@ -1211,6 +1226,25 @@ public interface ProjectDao extends SqlObject, PaginationSupport {
                  FOR UPDATE OF project
             """)
     List<UUID> getExcessProjectVersionUuidsForDeletion(@Bind int versionCountThreshold, @Bind int batchSize);
+
+    @SqlQuery("""
+            SELECT component."ID"
+              FROM "COMPONENT" AS component
+             INNER JOIN "PROJECT" AS project
+                ON project."ID" = component."PROJECT_ID"
+             -- Descendants are not locked and could still be detached, so their components are left to the cascade.
+             WHERE project."UUID" = ANY(:projectUuids)
+             -- Rows are deleted in ID order, like in BOM imports, to keep the order of row locks consistent.
+             ORDER BY component."ID"
+            """)
+    List<Long> getMaintenanceProjectComponentIds(@Bind Collection<UUID> projectUuids);
+
+    @SqlUpdate("""
+            DELETE
+              FROM "COMPONENT"
+             WHERE "ID" = ANY(:componentIds)
+            """)
+    void deleteComponents(@Bind Collection<Long> componentIds);
 
     @SqlQuery("""
             WITH cte_deleted AS (

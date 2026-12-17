@@ -19,11 +19,11 @@
 package org.dependencytrack.tasks.maintenance;
 
 import org.jdbi.v3.core.Handle;
+import org.jdbi.v3.core.HandleCallback;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.function.Consumer;
-import java.util.function.Function;
 import java.util.function.ToIntFunction;
 
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction;
@@ -42,16 +42,17 @@ abstract class AbstractBatchingMaintenanceTask implements Runnable {
         return runBatched(batchSize, handle -> batchFn.applyAsInt(handle), result -> result, result -> {});
     }
 
-    final <T> int runBatched(
+    final <T, X extends Exception> int runBatched(
             final int batchSize,
-            final Function<Handle, T> batchFn,
+            final HandleCallback<T, X> batchFn,
             final ToIntFunction<T> processedCountFn,
-            final Consumer<T> afterCommitFn) {
+            final Consumer<T> afterCommitFn)
+            throws X {
         int totalProcessed = 0;
         int iteration = 0;
 
         while (iteration < maxIterations) {
-            final T batchResult = inJdbiTransaction(batchFn::apply);
+            final T batchResult = inJdbiTransaction(batchFn);
 
             afterCommitFn.accept(batchResult);
 

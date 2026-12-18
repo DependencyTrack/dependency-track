@@ -20,6 +20,8 @@ package org.dependencytrack.vulndatasource.nvd;
 
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.protobuf.util.Timestamps;
 import io.github.jeremylong.openvulnerability.client.nvd.DefCveItem;
@@ -262,6 +264,7 @@ final class NvdVulnDataSource implements VulnDataSource {
         final Instant watermark = watermarkManager.getWatermark();
 
         DefCveItem defCveItem = null;
+        List<NvdAffected> affected = null;
         while (defCveItem == null) {
             try {
                 JsonToken token = currentJsonParser.nextToken();
@@ -269,7 +272,11 @@ final class NvdVulnDataSource implements VulnDataSource {
                     return null; // End of array or end of file
                 }
 
-                defCveItem = objectMapper.readValue(currentJsonParser, DefCveItem.class);
+                final JsonNode itemNode = objectMapper.readTree(currentJsonParser);
+                if (itemNode == null) {
+                    return null;
+                }
+                defCveItem = objectMapper.treeToValue(itemNode, DefCveItem.class);
                 final Instant cveLastModified =
                         defCveItem.getCve().getLastModified().toInstant();
 
@@ -285,6 +292,12 @@ final class NvdVulnDataSource implements VulnDataSource {
                             defCveItem.getCve().getId());
                     currentFeedCvesSkipped++;
                     defCveItem = null;
+                    continue;
+                }
+
+                final JsonNode affectedNode = itemNode.path("cve").get("affected");
+                if (affectedNode != null && affectedNode.isArray() && !affectedNode.isEmpty()) {
+                    affected = objectMapper.convertValue(affectedNode, new TypeReference<List<NvdAffected>>() {});
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to parse CVE", e);
@@ -293,7 +306,7 @@ final class NvdVulnDataSource implements VulnDataSource {
 
         currentFeedCvesConsumed++;
         cvesConsumed++;
-        return ModelConverter.convert(defCveItem);
+        return ModelConverter.convert(defCveItem, affected);
     }
 
     private boolean hasModifiedFeedCoverageGap() {

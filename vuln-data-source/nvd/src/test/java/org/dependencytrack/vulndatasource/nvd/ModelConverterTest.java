@@ -18,6 +18,7 @@
  */
 package org.dependencytrack.vulndatasource.nvd;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -26,12 +27,14 @@ import io.github.jeremylong.openvulnerability.client.nvd.DefCveItem;
 import net.javacrumbs.jsonunit.core.Option;
 import org.cyclonedx.proto.v1_7.Bom;
 import org.cyclonedx.proto.v1_7.Component;
+import org.cyclonedx.proto.v1_7.VulnerabilityAffectedVersions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -679,5 +682,34 @@ class ModelConverterTest {
                         "cpe:2.3:o:fortinet:fortios:*:*:*:*:*:*:*:*",
                         "cpe:2.3:o:fortinet:fortipam:*:*:*:*:*:*:*:*",
                         "cpe:2.3:o:fortinet:fortipam:1.2.0:*:*:*:*:*:*:*");
+    }
+
+    @Test
+    void testConversionWithAffectedCpes() throws Exception {
+        final byte[] cveBytes = Files.readAllBytes(Path.of(getClass()
+                .getClassLoader()
+                .getResource("CVE-2026-103645-affected.json")
+                .toURI()));
+        final var objectMapper = new ObjectMapper()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .registerModule(new JavaTimeModule());
+        final var rootNode = objectMapper.readTree(cveBytes);
+        final DefCveItem cveItem = objectMapper.treeToValue(rootNode, DefCveItem.class);
+        final List<NvdAffected> affected = objectMapper.convertValue(
+                rootNode.path("cve").get("affected"), new TypeReference<List<NvdAffected>>() {});
+
+        final Bom bom = ModelConverter.convert(cveItem, affected);
+
+        assertThat(bom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactlyInAnyOrder(
+                        "cpe:2.3:a:qt:qt:*:*:*:*:*:*:*:*",
+                        "cpe:2.3:a:qt:qtbase:*:*:*:*:*:*:*:*",
+                        "cpe:2.3:a:qt:qt5compat:*:*:*:*:*:*:*:*");
+        assertThat(bom.getVulnerabilities(0).getAffectsList())
+                .hasSize(3)
+                .allSatisfy(affects -> assertThat(affects.getVersionsList())
+                        .extracting(VulnerabilityAffectedVersions::getRange)
+                        .containsExactlyInAnyOrder("vers:generic/>=5.0.0|<6.8.9", "vers:generic/>=6.9.0|<6.11.3"));
     }
 }

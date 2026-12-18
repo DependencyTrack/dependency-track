@@ -26,7 +26,9 @@ import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.google.protobuf.util.Timestamps;
 import org.cyclonedx.proto.v1_7.Bom;
+import org.cyclonedx.proto.v1_7.Component;
 import org.cyclonedx.proto.v1_7.Vulnerability;
+import org.cyclonedx.proto.v1_7.VulnerabilityAffectedVersions;
 import org.dependencytrack.plugin.testing.MockKeyValueStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -109,6 +111,116 @@ class NvdVulnDataSourceTest {
         assertThat(vuln.getDescription()).isEqualTo("Test vulnerability");
 
         dataSource.markProcessed(bov);
+
+        assertThat(dataSource.hasNext()).isFalse();
+    }
+
+    @Test
+    void shouldExtractAffectedCpesFromFeed(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.meta"))
+                .willReturn(aResponse().withStatus(200).withBody("""
+                                lastModifiedDate:2026-12-08T17:18:50.077Z
+                                sha256:0000000000000000000000000000000000000000000000000000000000000000
+                                """)));
+
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.json.gz"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/gzip")
+                        .withBody(gzip(/* language=JSON */ """
+                                {
+                                  "vulnerabilities": [
+                                    {
+                                      "cve": {
+                                        "id": "CVE-2026-103645",
+                                        "lastModified": "2026-12-08T17:18:50.077",
+                                        "descriptions": [
+                                          {
+                                            "lang": "en",
+                                            "value": "Qt vulnerability with affected key"
+                                          }
+                                        ],
+                                        "affected": [
+                                          {
+                                            "source": "a59d8014-47c4-4630-ab43-e1b13cbe58e3",
+                                            "affectedData": [
+                                              {
+                                                "vendor": "qt",
+                                                "product": "qt",
+                                                "defaultStatus": "unaffected",
+                                                "cpes": [
+                                                  "cpe:2.3:a:qt:qt:*:*:*:*:*:*:*:*",
+                                                  "cpe:2.3:a:qt:qtbase:*:*:*:*:*:*:*:*",
+                                                  "cpe:2.3:a:qt:qt5compat:*:*:*:*:*:*:*:*"
+                                                ],
+                                                "versions": [
+                                                  {
+                                                    "version": "0",
+                                                    "lessThan": "5.0.0",
+                                                    "versionType": "python",
+                                                    "status": "unknown"
+                                                  },
+                                                  {
+                                                    "version": "5.0.0",
+                                                    "lessThan": "6.8.9",
+                                                    "versionType": "python",
+                                                    "status": "affected"
+                                                  },
+                                                  {
+                                                    "version": "6.9.0",
+                                                    "lessThan": "6.11.3",
+                                                    "versionType": "python",
+                                                    "status": "affected"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "cve": {
+                                        "id": "CVE-2026-103646",
+                                        "lastModified": "2026-12-08T17:18:50.077",
+                                        "descriptions": [
+                                          {
+                                            "lang": "en",
+                                            "value": "Follow-up CVE without affected key"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                                """))));
+
+        dataSource = createDataSource(wmRuntimeInfo.getHttpBaseUrl());
+
+        assertThat(dataSource.hasNext()).isTrue();
+        final Bom firstBom = dataSource.next();
+        assertThat(firstBom).isNotNull();
+        assertThat(firstBom.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-103645");
+        assertThat(firstBom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactlyInAnyOrder(
+                        "cpe:2.3:a:qt:qt:*:*:*:*:*:*:*:*",
+                        "cpe:2.3:a:qt:qtbase:*:*:*:*:*:*:*:*",
+                        "cpe:2.3:a:qt:qt5compat:*:*:*:*:*:*:*:*");
+        assertThat(firstBom.getVulnerabilities(0).getAffectsList())
+                .hasSize(3)
+                .allSatisfy(affects -> assertThat(affects.getVersionsList())
+                        .extracting(VulnerabilityAffectedVersions::getRange)
+                        .containsExactlyInAnyOrder("vers:generic/>=5.0.0|<6.8.9", "vers:generic/>=6.9.0|<6.11.3"));
+        dataSource.markProcessed(firstBom);
+
+        assertThat(dataSource.hasNext()).isTrue();
+        final Bom secondBom = dataSource.next();
+        assertThat(secondBom).isNotNull();
+        assertThat(secondBom.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-103646");
+        assertThat(secondBom.getComponentsList()).isEmpty();
+        assertThat(secondBom.getVulnerabilities(0).getAffectsList()).isEmpty();
+        dataSource.markProcessed(secondBom);
 
         assertThat(dataSource.hasNext()).isFalse();
     }

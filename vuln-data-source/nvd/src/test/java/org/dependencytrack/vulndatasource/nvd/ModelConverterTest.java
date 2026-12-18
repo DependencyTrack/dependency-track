@@ -712,4 +712,210 @@ class ModelConverterTest {
                         .extracting(VulnerabilityAffectedVersions::getRange)
                         .containsExactlyInAnyOrder("vers:generic/>=5.0.0|<6.8.9", "vers:generic/>=6.9.0|<6.11.3"));
     }
+
+    @Test
+    void testConversionWithAffectedEdgeCases() throws Exception {
+        final String json = /* language=JSON */ """
+                {
+                  "cve": {
+                    "id": "CVE-2026-99901",
+                    "published": "2026-11-13T10:17:24.573",
+                    "lastModified": "2026-12-08T17:18:50.077",
+                    "descriptions": [
+                      { "lang": "en", "value": "Affected edge cases" }
+                    ],
+                    "affected": [
+                      {
+                        "source": "example-cna",
+                        "affectedData": [
+                          {
+                            "defaultStatus": "unaffected",
+                            "cpes": [
+                              "cpe:2.3:a:example:lib:*:*:*:*:*:*:*:*",
+                              "not-a-valid-cpe"
+                            ],
+                            "versions": [
+                              {
+                                "version": "1.0.0",
+                                "lessThanOrEqual": "1.5.0",
+                                "versionType": "semver",
+                                "status": "affected"
+                              },
+                              {
+                                "version": "2.0.0",
+                                "status": "affected"
+                              },
+                              {
+                                "version": "3.0.0",
+                                "lessThan": "*",
+                                "versionType": "semver",
+                                "status": "affected"
+                              },
+                              {
+                                "version": "*",
+                                "lessThan": "0.9.0",
+                                "versionType": "semver",
+                                "status": "affected"
+                              },
+                              {
+                                "version": "4.0.0",
+                                "lessThan": "4.5.0",
+                                "versionType": "semver",
+                                "status": "unaffected"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+        final var objectMapper = new ObjectMapper()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .registerModule(new JavaTimeModule());
+        final var rootNode = objectMapper.readTree(json);
+        final DefCveItem cveItem = objectMapper.treeToValue(rootNode, DefCveItem.class);
+        final List<NvdAffected> affected = objectMapper.convertValue(
+                rootNode.path("cve").get("affected"), new TypeReference<List<NvdAffected>>() {});
+
+        final Bom bom = ModelConverter.convert(cveItem, affected);
+
+        assertThat(bom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:lib:*:*:*:*:*:*:*:*");
+        final var versions = bom.getVulnerabilities(0).getAffects(0).getVersionsList();
+        assertThat(versions)
+                .filteredOn(VulnerabilityAffectedVersions::hasVersion)
+                .extracting(VulnerabilityAffectedVersions::getVersion)
+                .containsExactly("2.0.0");
+        assertThat(versions)
+                .filteredOn(VulnerabilityAffectedVersions::hasRange)
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactlyInAnyOrder(
+                        "vers:generic/>=1.0.0|<=1.5.0", "vers:generic/>=3.0.0", "vers:generic/<0.9.0");
+    }
+
+    @Test
+    void testConversionWithAffectedDefaultStatusAndNoVersions() throws Exception {
+        final String json = /* language=JSON */ """
+                {
+                  "cve": {
+                    "id": "CVE-2026-99902",
+                    "published": "2026-11-13T10:17:24.573",
+                    "lastModified": "2026-12-08T17:18:50.077",
+                    "descriptions": [
+                      { "lang": "en", "value": "Default status fallback" }
+                    ],
+                    "affected": [
+                      {
+                        "source": "example-cna",
+                        "affectedData": [
+                          {
+                            "defaultStatus": "affected",
+                            "cpes": [ "cpe:2.3:a:example:all_affected:*:*:*:*:*:*:*:*" ]
+                          },
+                          {
+                            "defaultStatus": "unaffected",
+                            "cpes": [ "cpe:2.3:a:example:none_affected:*:*:*:*:*:*:*:*" ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+        final var objectMapper = new ObjectMapper()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .registerModule(new JavaTimeModule());
+        final var rootNode = objectMapper.readTree(json);
+        final DefCveItem cveItem = objectMapper.treeToValue(rootNode, DefCveItem.class);
+        final List<NvdAffected> affected = objectMapper.convertValue(
+                rootNode.path("cve").get("affected"), new TypeReference<List<NvdAffected>>() {});
+
+        final Bom bom = ModelConverter.convert(cveItem, affected);
+
+        assertThat(bom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:all_affected:*:*:*:*:*:*:*:*");
+        assertThat(bom.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/*");
+    }
+
+    @Test
+    void testConversionDeduplicatesConfigurationsAndAffected() throws Exception {
+        final String json = /* language=JSON */ """
+                {
+                  "cve": {
+                    "id": "CVE-2026-99903",
+                    "published": "2026-11-13T10:17:24.573",
+                    "lastModified": "2026-12-08T17:18:50.077",
+                    "descriptions": [
+                      { "lang": "en", "value": "Overlap between configurations and affected" }
+                    ],
+                    "configurations": [
+                      {
+                        "nodes": [
+                          {
+                            "operator": "OR",
+                            "negate": false,
+                            "cpeMatch": [
+                              {
+                                "vulnerable": true,
+                                "criteria": "cpe:2.3:a:example:dedup:*:*:*:*:*:*:*:*",
+                                "versionStartIncluding": "1.0.0",
+                                "versionEndExcluding": "2.0.0"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ],
+                    "affected": [
+                      {
+                        "source": "example-cna",
+                        "affectedData": [
+                          {
+                            "defaultStatus": "unaffected",
+                            "cpes": [ "cpe:2.3:a:example:dedup:*:*:*:*:*:*:*:*" ],
+                            "versions": [
+                              {
+                                "version": "1.0.0",
+                                "lessThan": "2.0.0",
+                                "versionType": "semver",
+                                "status": "affected"
+                              },
+                              {
+                                "version": "2.5.0",
+                                "lessThanOrEqual": "2.6.0",
+                                "versionType": "semver",
+                                "status": "affected"
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """;
+        final var objectMapper = new ObjectMapper()
+                .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .registerModule(new JavaTimeModule());
+        final var rootNode = objectMapper.readTree(json);
+        final DefCveItem cveItem = objectMapper.treeToValue(rootNode, DefCveItem.class);
+        final List<NvdAffected> affected = objectMapper.convertValue(
+                rootNode.path("cve").get("affected"), new TypeReference<List<NvdAffected>>() {});
+
+        final Bom bom = ModelConverter.convert(cveItem, affected);
+
+        assertThat(bom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:dedup:*:*:*:*:*:*:*:*");
+        assertThat(bom.getVulnerabilities(0).getAffectsList()).hasSize(1);
+        assertThat(bom.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactlyInAnyOrder("vers:generic/>=1.0.0|<2.0.0", "vers:generic/>=2.5.0|<=2.6.0");
+    }
 }

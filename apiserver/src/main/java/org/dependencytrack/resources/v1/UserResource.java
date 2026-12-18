@@ -428,7 +428,7 @@ public class UserResource extends AbstractApiResource {
     public Response getSelf() {
         try (QueryManager qm = new QueryManager(getAlpineRequest())) {
             if (getPrincipal() instanceof final UserPrincipal user) {
-                return Response.ok(qm.getUser(user.username())).build();
+                return Response.ok(qm.detach(qm.getUser(user.username()))).build();
             }
 
             return Response.status(401).build();

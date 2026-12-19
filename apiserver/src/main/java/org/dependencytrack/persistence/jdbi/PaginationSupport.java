@@ -134,9 +134,7 @@ public interface PaginationSupport extends SqlObject {
             }
         }
 
-        // NB: The count query inherits bindings from the handle's customizer chain
-        // (e.g. pagination offset / limit) and from the threshold bind even when the
-        // template doesn't reference them.
+        // The template may not reference the threshold or every entry of whereParams.
         query.getConfig(SqlStatements.class).setUnusedBindingAllowed(true);
 
         final long count = query.bindMap(whereParams)
@@ -231,11 +229,7 @@ public interface PaginationSupport extends SqlObject {
 
     default <T> T withJitDisabled(Supplier<T> supplier) {
         return getHandle().inTransaction(trx -> {
-            trx.createUpdate("SET LOCAL jit = OFF")
-                    // The handle may carry bindings from ApiRequestStatementCustomizer
-                    // (e.g. pagination offset / limit) that this statement doesn't consume.
-                    .configure(SqlStatements.class, cfg -> cfg.setUnusedBindingAllowed(true))
-                    .execute();
+            trx.createUpdate("SET LOCAL jit = OFF").execute();
             return supplier.get();
         });
     }

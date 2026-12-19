@@ -220,6 +220,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     @PermissionRequired({Permissions.Constants.POLICY_MANAGEMENT, Permissions.Constants.POLICY_MANAGEMENT_READ})
     public Response listVulnPolicyBundles() {
         final List<VulnPolicyBundleRow> bundles = inJdbiTransaction(
+                getAlpineRequest(),
                 handle -> handle.attach(VulnerabilityPolicyDao.class).listAllBundles());
 
         final List<ListVulnPolicyBundlesResponseItem> items = bundles.stream()

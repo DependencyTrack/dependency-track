@@ -48,6 +48,7 @@ import java.util.function.Consumer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 
 public class ApiRequestStatementCustomizerTest extends PersistenceCapableTest {
 
@@ -152,6 +153,25 @@ public class ApiRequestStatementCustomizerTest extends PersistenceCapableTest {
                         .define(JdbiAttributes.ATTRIBUTE_API_PAGINATE, false)
                         .mapTo(Integer.class)
                         .findOne());
+    }
+
+    @Test
+    public void shouldExecuteStatementWithoutParameters() {
+        final ManagedUser managedUser = qm.createManagedUser("username", "passwordHash");
+
+        final var request = new AlpineRequest(
+                /* principal */ userPrincipal(managedUser, UserType.MANAGED),
+                /* pagination */ new Pagination(Pagination.Strategy.OFFSET, 0, 100),
+                /* filter */ "foo",
+                /* orderBy */ null,
+                /* orderDirection */ null,
+                /* portfolioAccessControlEnabled */ true);
+
+        final Integer result = withJdbiHandle(
+                request,
+                handle -> handle.createQuery("SELECT 1").mapTo(Integer.class).one());
+
+        assertThat(result).isEqualTo(1);
     }
 
     @Test

@@ -20,7 +20,6 @@ package org.dependencytrack.resources.v1;
 
 import alpine.model.About;
 import alpine.server.auth.PermissionRequired;
-import com.github.packageurl.PackageURL;
 import io.pebbletemplates.pebble.PebbleEngine;
 import io.pebbletemplates.pebble.template.PebbleTemplate;
 import io.swagger.v3.oas.annotations.Operation;
@@ -45,13 +44,10 @@ import org.dependencytrack.integrations.FindingPackagingFormat;
 import org.dependencytrack.model.Finding;
 import org.dependencytrack.model.GroupedFinding;
 import org.dependencytrack.model.Project;
-import org.dependencytrack.model.RepositoryType;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.validation.ValidUuid;
 import org.dependencytrack.persistence.QueryManager;
 import org.dependencytrack.persistence.jdbi.FindingDao;
-import org.dependencytrack.pkgmetadata.PackageMetadata;
-import org.dependencytrack.pkgmetadata.PackageMetadataDao;
 import org.dependencytrack.pkgmetadata.ResolvePackageMetadataWorkflow;
 import org.dependencytrack.proto.internal.workflow.v1.AnalyzeProjectWorkflowArg;
 import org.dependencytrack.resources.v1.openapi.PaginatedApi;
@@ -59,7 +55,6 @@ import org.dependencytrack.resources.v1.problems.ProblemDetails;
 import org.dependencytrack.resources.v1.vo.BomUploadResponse;
 import org.dependencytrack.resources.v1.vo.TotalCountMode;
 import org.dependencytrack.util.PersistenceUtil;
-import org.dependencytrack.util.PurlUtil;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -84,7 +79,6 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -232,8 +226,11 @@ public class FindingResource extends AbstractV1ApiResource {
                                             epssFrom,
                                             epssTo,
                                             isKev));
-                    final List<Finding> findings = mapComponentLatestVersion(
-                            rows.stream().map(Finding::new).toList());
+                    final List<Finding> findings = withJdbiHandle(
+                            getAlpineRequest(),
+                            handle -> handle.attach(FindingDao.class)
+                                    .mapComponentLatestVersion(
+                                            rows.stream().map(Finding::new).toList()));
                     try {
                         return Response.ok(generateSARIF(findings), MEDIA_TYPE_SARIF_JSON)
                                 .header("content-disposition", "attachment; filename=\"findings-" + uuid + ".sarif\"")
@@ -260,10 +257,12 @@ public class FindingResource extends AbstractV1ApiResource {
                                         isKev,
                                         totalCountThreshold(totalCount)));
 
-                return withTotalCountHeaders(
-                                Response.ok(mapComponentLatestVersion(
-                                        page.items().stream().map(Finding::new).toList())),
-                                page.totalCount())
+                final List<Finding> findings = withJdbiHandle(
+                        getAlpineRequest(),
+                        handle -> handle.attach(FindingDao.class)
+                                .mapComponentLatestVersion(
+                                        page.items().stream().map(Finding::new).toList()));
+                return withTotalCountHeaders(Response.ok(findings), page.totalCount())
                         .build();
             } else {
                 return Response.status(Response.Status.NOT_FOUND)
@@ -484,11 +483,12 @@ public class FindingResource extends AbstractV1ApiResource {
                         .getAllFindings(
                                 filters, showSuppressed, showInactive, orderBy, totalCountThreshold(totalCount)));
 
-        return withTotalCountHeaders(
-                        Response.ok(mapComponentLatestVersion(
-                                page.items().stream().map(Finding::new).toList())),
-                        page.totalCount())
-                .build();
+        final List<Finding> findings = withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(FindingDao.class)
+                        .mapComponentLatestVersion(
+                                page.items().stream().map(Finding::new).toList()));
+        return withTotalCountHeaders(Response.ok(findings), page.totalCount()).build();
     }
 
     @GET
@@ -621,38 +621,5 @@ public class FindingResource extends AbstractV1ApiResource {
             sarifTemplate.evaluate(writer, context);
             return writer.toString();
         }
-    }
-
-    public static List<Finding> mapComponentLatestVersion(List<Finding> findingList) {
-        final Map<String, List<Finding>> findingsByPurlPackage = findingList.stream()
-                .filter(finding -> finding.getComponent().get("purl") != null)
-                .map(finding -> {
-                    final PackageURL purl =
-                            PurlUtil.silentPurl((String) finding.getComponent().get("purl"));
-                    if (purl == null) {
-                        return null;
-                    }
-
-                    final var repositoryType = RepositoryType.resolve(purl);
-                    if (repositoryType == RepositoryType.UNSUPPORTED) {
-                        return null;
-                    }
-                    return Map.entry(PurlUtil.purlPackageOnly(purl), finding);
-                })
-                .filter(Objects::nonNull)
-                .collect(Collectors.groupingBy(
-                        Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
-        final List<PackageMetadata> packageMetadataList =
-                withJdbiHandle(handle -> new PackageMetadataDao(handle).getAll(findingsByPurlPackage.keySet()));
-        packageMetadataList.forEach(packageMetadata -> {
-            final List<Finding> affectedFindings =
-                    findingsByPurlPackage.get(packageMetadata.purl().canonicalize());
-            if (affectedFindings != null && packageMetadata.latestVersion() != null) {
-                for (final Finding finding : affectedFindings) {
-                    finding.getComponent().put("latestVersion", packageMetadata.latestVersion());
-                }
-            }
-        });
-        return findingList;
     }
 }

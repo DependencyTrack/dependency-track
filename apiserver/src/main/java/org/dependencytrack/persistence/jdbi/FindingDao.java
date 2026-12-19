@@ -18,14 +18,19 @@
  */
 package org.dependencytrack.persistence.jdbi;
 
+import com.github.packageurl.PackageURL;
 import com.google.errorprone.annotations.CompileTimeConstant;
 import org.dependencytrack.common.pagination.Page;
 import org.dependencytrack.common.pagination.Page.TotalCount;
 import org.dependencytrack.model.AnalysisState;
 import org.dependencytrack.model.Finding;
+import org.dependencytrack.model.RepositoryType;
 import org.dependencytrack.model.Severity;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.VulnerabilityAlias;
+import org.dependencytrack.pkgmetadata.PackageMetadata;
+import org.dependencytrack.pkgmetadata.PackageMetadataDao;
+import org.dependencytrack.util.PurlUtil;
 import org.jdbi.v3.json.Json;
 import org.jdbi.v3.sqlobject.config.RegisterConstructorMapper;
 import org.jdbi.v3.sqlobject.customizer.AllowUnusedBindings;
@@ -42,12 +47,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNull;
 import static org.dependencytrack.persistence.jdbi.JdbiAttributes.ATTRIBUTE_API_PAGINATE;
-import static org.dependencytrack.resources.v1.FindingResource.mapComponentLatestVersion;
 
 public interface FindingDao extends PaginationSupport {
 
@@ -410,6 +416,42 @@ public interface FindingDao extends PaginationSupport {
                 /* epssTo */ null,
                 /* isKev */ null);
         return mapComponentLatestVersion(findingRows.stream().map(Finding::new).toList());
+    }
+
+    default List<Finding> mapComponentLatestVersion(List<Finding> findingList) {
+        final Map<String, List<Finding>> findingsByPurlPackage = findingList.stream()
+                .filter(finding -> finding.getComponent().get("purl") != null)
+                .map(finding -> {
+                    final PackageURL purl =
+                            PurlUtil.silentPurl((String) finding.getComponent().get("purl"));
+                    if (purl == null) {
+                        return null;
+                    }
+
+                    final var repositoryType = RepositoryType.resolve(purl);
+                    if (repositoryType == RepositoryType.UNSUPPORTED) {
+                        return null;
+                    }
+                    return Map.entry(PurlUtil.purlPackageOnly(purl), finding);
+                })
+                .filter(Objects::nonNull)
+                .collect(Collectors.groupingBy(
+                        Map.Entry::getKey, Collectors.mapping(Map.Entry::getValue, Collectors.toList())));
+
+        final List<PackageMetadata> packageMetadataList =
+                new PackageMetadataDao(getHandle()).getAll(findingsByPurlPackage.keySet());
+
+        packageMetadataList.forEach(packageMetadata -> {
+            final List<Finding> affectedFindings =
+                    findingsByPurlPackage.get(packageMetadata.purl().canonicalize());
+            if (affectedFindings != null && packageMetadata.latestVersion() != null) {
+                for (final Finding finding : affectedFindings) {
+                    finding.getComponent().put("latestVersion", packageMetadata.latestVersion());
+                }
+            }
+        });
+
+        return findingList;
     }
 
     /// Queries a project's findings, unpaginated, and without a total count.

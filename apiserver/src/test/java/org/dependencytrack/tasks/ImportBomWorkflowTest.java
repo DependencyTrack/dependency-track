@@ -56,7 +56,7 @@ import java.util.UUID;
 
 import static org.apache.commons.io.IOUtils.resourceToURL;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_BOM_UPLOAD_TOKEN;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_PROJECT_UUID;
 import static org.dependencytrack.dex.api.payload.PayloadConverters.protoConverter;
@@ -143,7 +143,7 @@ class ImportBomWorkflowTest extends PersistenceCapableTest {
         assertThat(countBoms(project)).isEqualTo(1);
         assertThat(getLatestOriginalFileMetadata(project)).isNull();
 
-        assertThatThrownBy(() -> fileStorage.get(bomFileMetadata)).isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(bomFileMetadata));
     }
 
     @Test
@@ -228,7 +228,7 @@ class ImportBomWorkflowTest extends PersistenceCapableTest {
         assertThat(project.getLastBomImport()).isNull();
         assertThat(countBoms(project)).isZero();
 
-        assertThatThrownBy(() -> fileStorage.get(bomFileMetadata)).isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(bomFileMetadata));
     }
 
     @Test

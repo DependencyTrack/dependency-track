@@ -43,7 +43,6 @@ import org.dependencytrack.pkgmetadata.PackageMetadata;
 import org.dependencytrack.pkgmetadata.PackageMetadataDao;
 import org.glassfish.hk2.utilities.binding.AbstractBinder;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.Mockito;
@@ -506,13 +505,13 @@ public class ProjectsResourceTest extends ResourceTest {
                 .request()
                 .header(X_API_KEY, apiKey)
                 .get();
-        Assertions.assertEquals(200, response.getStatus(), 0);
+        assertThat(response.getStatus()).isEqualTo(200);
 
         response = jersey.target("/projects/" + noAccessProject.getUuid() + "/components")
                 .request()
                 .header(X_API_KEY, apiKey)
                 .get();
-        Assertions.assertEquals(403, response.getStatus(), 0);
+        assertThat(response.getStatus()).isEqualTo(403);
         assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
                 {
                   "title" : "Project access denied",
@@ -531,7 +530,7 @@ public class ProjectsResourceTest extends ResourceTest {
                 .request()
                 .header(X_API_KEY, apiKey)
                 .get();
-        Assertions.assertEquals(404, response.getStatus(), 0);
+        assertThat(response.getStatus()).isEqualTo(404);
         assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
                 {
                   "type":"about:blank",

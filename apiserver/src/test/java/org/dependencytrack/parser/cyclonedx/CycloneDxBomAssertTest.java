@@ -21,8 +21,8 @@ package org.dependencytrack.parser.cyclonedx;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.dependencytrack.parser.cyclonedx.CycloneDxBomAssert.assertThatBom;
 
 class CycloneDxBomAssertTest {
@@ -32,7 +32,8 @@ class CycloneDxBomAssertTest {
 
         @Test
         void shouldDetectDuplicateInNestedComponent() {
-            assertThatThrownBy(() -> assertThatBom(/* language=JSON */ """
+            assertThatExceptionOfType(AssertionError.class)
+                    .isThrownBy(() -> assertThatBom(/* language=JSON */ """
                     {
                       "bomFormat": "CycloneDX",
                       "specVersion": "1.7",
@@ -53,8 +54,7 @@ class CycloneDxBomAssertTest {
                       ]
                     }
                     """).hasUniqueBomRefs())
-                    .isInstanceOf(AssertionError.class)
-                    .hasMessageContaining("root");
+                    .withMessageContaining("root");
         }
 
         @Test

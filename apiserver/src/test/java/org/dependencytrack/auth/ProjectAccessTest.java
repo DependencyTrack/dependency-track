@@ -24,7 +24,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class ProjectAccessTest {
 
@@ -49,10 +49,10 @@ class ProjectAccessTest {
 
     @Test
     void shouldRestoreStateAfterException() {
-        assertThatThrownBy(() -> ProjectAccess.unrestricted(() -> {
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> ProjectAccess.unrestricted(() -> {
                     throw new IllegalStateException("boom");
-                }))
-                .isInstanceOf(IllegalStateException.class);
+                }));
 
         assertThat(ProjectAccess.isUnrestricted()).isFalse();
     }

@@ -34,7 +34,6 @@ import io.swagger.v3.oas.models.media.MediaType;
 import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.parser.ObjectMapperFactory;
 import io.swagger.v3.parser.core.models.ParseOptions;
-import org.junit.jupiter.api.Assertions;
 
 import jakarta.ws.rs.client.ClientRequestContext;
 import jakarta.ws.rs.client.ClientResponseContext;
@@ -47,6 +46,7 @@ import java.util.List;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.fail;
 
 /**
  * @since 5.0.0
@@ -80,8 +80,7 @@ public class OpenApiValidationClientResponseFilter implements ClientResponseFilt
         final Operation operationDef = findOpenApiOperation(requestContext);
         if (operationDef == null) {
             // Undocumented request?
-            Assertions.fail("No OpenAPI operation found for %s %s"
-                    .formatted(requestContext.getMethod(), requestContext.getUri()));
+            fail("No OpenAPI operation found for %s %s".formatted(requestContext.getMethod(), requestContext.getUri()));
         }
 
         // Read the response content and assign it back to the response context.

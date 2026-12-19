@@ -32,7 +32,7 @@ import java.sql.Statement;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.datanucleus.PropertyNames.PROPERTY_FLUSH_MODE;
 
 public class JdbiFactoryTest extends PersistenceCapableTest {
@@ -112,7 +112,8 @@ public class JdbiFactoryTest extends PersistenceCapableTest {
 
     @Test
     public void testUseJdbiHandleOutsideJdoTransactionRollsBackFailedJdbiTransaction() {
-        assertThatThrownBy(() -> JdbiFactory.useJdbiHandle(
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> JdbiFactory.useJdbiHandle(
                         qm,
                         handle -> handle.useTransaction(_ -> {
                             handle.execute("""
@@ -120,8 +121,7 @@ public class JdbiFactoryTest extends PersistenceCapableTest {
                                 VALUES ('acme-app', '1.0.0', GEN_RANDOM_UUID())
                                 """);
                             throw new IllegalStateException("boom");
-                        })))
-                .isInstanceOf(IllegalStateException.class);
+                        })));
 
         final int projectCount =
                 JdbiFactory.withJdbiHandle(handle -> handle.createQuery("SELECT COUNT(*) FROM \"PROJECT\"")
@@ -132,43 +132,43 @@ public class JdbiFactoryTest extends PersistenceCapableTest {
 
     @Test
     public void testUseJdbiHandleTranslatesExceptions() {
-        assertThatThrownBy(() -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(qm, handle -> {
+        assertThatExceptionOfType(UniqueConstraintViolationException.class)
+                .isThrownBy(() -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(qm, handle -> {
                     for (int i = 0; i < 2; i++) {
                         handle.execute("""
                             INSERT INTO "PROJECT" ("NAME", "VERSION", "UUID")
                             VALUES ('acme-app', '1.0.0', GEN_RANDOM_UUID())
                             """);
                     }
-                })))
-                .isInstanceOf(UniqueConstraintViolationException.class);
+                })));
     }
 
     @Test
     public void testWithJdbiHandleRejectsNestingInOtherHandle() {
-        assertThatThrownBy(() -> JdbiFactory.useJdbiHandle(
-                        _ -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(qm, _ -> {}))))
-                .isInstanceOf(IllegalStateException.class);
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> JdbiFactory.useJdbiHandle(
+                        _ -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(qm, _ -> {}))));
     }
 
     @Test
     public void testWithJdbiHandleRejectsNesting() {
         try (final var otherQm = new QueryManager()) {
-            assertThatThrownBy(() -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(
-                            qm, _ -> otherQm.runInTransaction(() -> JdbiFactory.useJdbiHandle(otherQm, _ -> {})))))
-                    .isInstanceOf(IllegalStateException.class);
+            assertThatExceptionOfType(IllegalStateException.class)
+                    .isThrownBy(() -> qm.runInTransaction(() -> JdbiFactory.useJdbiHandle(
+                            qm, _ -> otherQm.runInTransaction(() -> JdbiFactory.useJdbiHandle(otherQm, _ -> {})))));
         }
     }
 
     @Test
     public void testUseJdbiHandleIsRolledBackWithJdoTransaction() {
-        assertThatThrownBy(() -> qm.runInTransaction(() -> {
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> qm.runInTransaction(() -> {
                     JdbiFactory.useJdbiHandle(qm, handle -> handle.execute("""
                         INSERT INTO "PROJECT" ("NAME", "VERSION", "UUID")
                         VALUES ('acme-app', '1.0.0', GEN_RANDOM_UUID())
                         """));
                     throw new IllegalStateException("boom");
-                }))
-                .isInstanceOf(IllegalStateException.class);
+                }));
 
         final int projectCount =
                 JdbiFactory.withJdbiHandle(handle -> handle.createQuery("SELECT COUNT(*) FROM \"PROJECT\"")

@@ -24,7 +24,6 @@ import alpine.model.OidcUser;
 import alpine.model.ServiceAccount;
 import alpine.persistence.AlpineQueryManager;
 import alpine.server.util.OidcUtil;
-import jakarta.annotation.Nonnull;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.slf4j.Logger;
@@ -105,7 +104,6 @@ public class OidcAuthenticationService implements AuthenticationService<OidcUser
     /// When not all configured claims were found in the ID token, and an access token is provided,
     /// Alpine requests the missing claims from the IdP's `/userinfo` endpoint.
     /// The UserInfo response is only used if its subject matches the ID token's.
-    @Nonnull
     @Override
     public OidcUser authenticate() throws AlpineAuthenticationException {
         final String usernameClaimName = config.getOptionalValue(AlpineConfigKeys.OIDC_USERNAME_CLAIM, String.class).orElse(null);

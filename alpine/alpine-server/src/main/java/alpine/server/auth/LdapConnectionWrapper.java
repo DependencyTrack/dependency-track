@@ -337,7 +337,7 @@ public class LdapConnectionWrapper {
      */
     private String formatPrincipal(final String username) {
         if (authUsernameFmt != null && !authUsernameFmt.isBlank()) {
-            return String.format(authUsernameFmt, username);
+            return authUsernameFmt.formatted(username);
         }
         return username;
     }

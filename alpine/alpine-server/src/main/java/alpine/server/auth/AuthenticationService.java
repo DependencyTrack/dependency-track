@@ -18,7 +18,7 @@
  */
 package alpine.server.auth;
 
-import jakarta.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import javax.naming.AuthenticationException;
 
 /**

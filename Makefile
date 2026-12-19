@@ -190,7 +190,7 @@ test-single:
 
 test-architecture:
 	@$(MAKE) test-single MODULE=apiserver TEST='*ArchitectureTest' \
-		MVN_FLAGS='$(MVN_FLAGS) $(if $(UPDATE_STORE),-Darchunit.freeze.store.default.allowStoreUpdate=true)'
+		MVN_FLAGS='$(MVN_FLAGS) $(if $(UPDATE_STORE)$(REFREEZE),-Darchunit.freeze.store.default.allowStoreUpdate=true -DunitTestForkCount=1) $(if $(REFREEZE),-Darchunit.freeze.refreeze=true)'
 .PHONY: test-architecture
 
 new-migration:

@@ -131,7 +131,8 @@ public class ConfigPropertyResource extends AbstractConfigPropertyResource {
                 validator.validateProperty(request, "propertyName"),
                 validator.validateProperty(request, "propertyValue"));
 
-        return inJdbiTransaction(handle -> applyUpdate(handle.attach(ConfigPropertyDao.class), request));
+        return inJdbiTransaction(
+                getAlpineRequest(), handle -> applyUpdate(handle.attach(ConfigPropertyDao.class), request));
     }
 
     @POST
@@ -175,7 +176,7 @@ public class ConfigPropertyResource extends AbstractConfigPropertyResource {
         }
 
         final var returnList = new ArrayList<>();
-        useJdbiTransaction(handle -> {
+        useJdbiTransaction(getAlpineRequest(), handle -> {
             final var dao = handle.attach(ConfigPropertyDao.class);
             for (final UpdateConfigPropertyRequest request : requests) {
                 final Response itemResponse = applyUpdate(dao, request);
@@ -246,8 +247,9 @@ public class ConfigPropertyResource extends AbstractConfigPropertyResource {
             return Response.status(Response.Status.FORBIDDEN).build();
         }
 
-        final ConfigPropertyRow property =
-                withJdbiHandle(handle -> handle.attach(ConfigPropertyDao.class).getProperty(groupName, propertyName));
+        final ConfigPropertyRow property = withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(ConfigPropertyDao.class).getProperty(groupName, propertyName));
         if (property == null) {
             return Response.status(Response.Status.NOT_FOUND)
                     .entity("The config property could not be found.")

@@ -93,7 +93,9 @@ public final class ServiceAccountsResource extends AbstractApiResource implement
         final String username = ServiceAccount.usernameOf(request.getName());
 
         try {
-            useJdbiTransaction(handle -> handle.attach(ServiceAccountDao.class).create(username, request.getEmail()));
+            useJdbiTransaction(
+                    getAlpineRequest(),
+                    handle -> handle.attach(ServiceAccountDao.class).create(username, request.getEmail()));
         } catch (RuntimeException e) {
             if (isUniqueConstraintViolation(e)) {
                 throw new AlreadyExistsException("A user with username %s already exists".formatted(username), e);
@@ -116,8 +118,9 @@ public final class ServiceAccountsResource extends AbstractApiResource implement
     public Response getServiceAccount(String name) {
         final String username = ServiceAccount.usernameOf(name);
 
-        final ServiceAccountDetailsRow row =
-                withJdbiHandle(handle -> handle.attach(ServiceAccountDao.class).getByUsername(username));
+        final ServiceAccountDetailsRow row = withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(ServiceAccountDao.class).getByUsername(username));
         if (row == null) {
             throw new NotFoundException();
         }
@@ -142,6 +145,7 @@ public final class ServiceAccountsResource extends AbstractApiResource implement
     @PermissionRequired({Permissions.Constants.ACCESS_MANAGEMENT, Permissions.Constants.ACCESS_MANAGEMENT_READ})
     public Response listServiceAccounts(String q, String pageToken, Integer limit) {
         final Page<ServiceAccountRow> page = withJdbiHandle(
+                getAlpineRequest(),
                 handle -> handle.attach(ServiceAccountDao.class).listServiceAccounts(limit, pageToken, q));
 
         return Response.ok(ListServiceAccountsResponse.builder()
@@ -159,7 +163,7 @@ public final class ServiceAccountsResource extends AbstractApiResource implement
     public Response updateServiceAccount(String name, UpdateServiceAccountRequest request) {
         final String username = ServiceAccount.usernameOf(name);
 
-        final UpdatedServiceAccountRow updated = inJdbiTransaction(handle -> {
+        final UpdatedServiceAccountRow updated = inJdbiTransaction(getAlpineRequest(), handle -> {
             final UpdatedServiceAccountRow row =
                     handle.attach(ServiceAccountDao.class).update(username, request.getEmail(), request.getSuspended());
             if (row != null && Boolean.TRUE.equals(request.getSuspended())) {
@@ -190,6 +194,7 @@ public final class ServiceAccountsResource extends AbstractApiResource implement
         final String username = ServiceAccount.usernameOf(name);
 
         final int deleted = inJdbiTransaction(
+                getAlpineRequest(),
                 handle -> handle.attach(ServiceAccountDao.class).delete(username));
         if (deleted == 0) {
             throw new NotFoundException();

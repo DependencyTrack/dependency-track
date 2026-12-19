@@ -104,6 +104,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     @PermissionRequired({Permissions.Constants.POLICY_MANAGEMENT, Permissions.Constants.POLICY_MANAGEMENT_READ})
     public Response listVulnPolicies(Integer limit, String pageToken, String name) {
         final Page<ListVulnPoliciesRow> page = inJdbiTransaction(
+                getAlpineRequest(),
                 handle -> handle.attach(VulnerabilityPolicyDao.class).listVulnPolicies(limit, pageToken, name));
 
         final var response = ListVulnPoliciesResponse.builder()
@@ -129,6 +130,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     @PermissionRequired({Permissions.Constants.POLICY_MANAGEMENT, Permissions.Constants.POLICY_MANAGEMENT_READ})
     public Response getVulnPolicy(UUID uuid) {
         final VulnPolicyDetailRow policy = withJdbiHandle(
+                getAlpineRequest(),
                 handle -> handle.attach(VulnerabilityPolicyDao.class).getByUuid(uuid));
         if (policy == null) {
             throw new NotFoundException();
@@ -144,7 +146,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
 
         final VulnerabilityPolicy policy = convert(request);
 
-        final VulnPolicyIdentityRow created = inJdbiTransaction(handle -> {
+        final VulnPolicyIdentityRow created = inJdbiTransaction(getAlpineRequest(), handle -> {
             final var dao = handle.attach(VulnerabilityPolicyDao.class);
             final VulnPolicyIdentityRow createdIdentity = dao.create(policy);
             if (createdIdentity == null) {
@@ -177,7 +179,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
         final VulnerabilityPolicy policy = convert(request);
 
         try {
-            useJdbiTransaction(handle -> {
+            useJdbiTransaction(getAlpineRequest(), handle -> {
                 final var dao = handle.attach(VulnerabilityPolicyDao.class);
                 final boolean wasUpdated = dao.updateUserManagedByUuid(uuid, policy);
                 if (!wasUpdated) {
@@ -204,6 +206,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     @PermissionRequired({Permissions.Constants.POLICY_MANAGEMENT, Permissions.Constants.POLICY_MANAGEMENT_DELETE})
     public Response deleteVulnPolicy(UUID uuid) {
         final VulnerabilityPolicyDao.DeleteResult result = inJdbiTransaction(
+                getAlpineRequest(),
                 handle -> handle.attach(VulnerabilityPolicyDao.class).unassignAndDeleteByUuid(uuid));
 
         return switch (result) {
@@ -250,7 +253,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     @Override
     @PermissionRequired({Permissions.Constants.POLICY_MANAGEMENT, Permissions.Constants.POLICY_MANAGEMENT_DELETE})
     public Response deleteVulnPolicyBundle(UUID uuid) {
-        final VulnPolicyBundleRow deletedBundle = inJdbiTransaction(handle -> {
+        final VulnPolicyBundleRow deletedBundle = inJdbiTransaction(getAlpineRequest(), handle -> {
             final var dao = handle.attach(VulnerabilityPolicyDao.class);
             final VulnPolicyBundleRow bundle = dao.getBundleByUuid(uuid);
             if (bundle == null) {
@@ -270,6 +273,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     public Response getLatestVulnPolicyBundleSyncRun(UUID uuid) {
         if (!VulnerabilityPolicyDao.DEFAULT_BUNDLE_UUID.equals(uuid)) {
             final VulnPolicyBundleRow bundle = withJdbiHandle(
+                    getAlpineRequest(),
                     handle -> handle.attach(VulnerabilityPolicyDao.class).getBundleByUuid(uuid));
             if (bundle == null) {
                 throw new NotFoundException();
@@ -332,6 +336,7 @@ public final class VulnPoliciesResource extends AbstractApiResource implements V
     public Response triggerVulnPolicyBundleSyncRun(UUID uuid) {
         if (!VulnerabilityPolicyDao.DEFAULT_BUNDLE_UUID.equals(uuid)) {
             final VulnPolicyBundleRow bundle = withJdbiHandle(
+                    getAlpineRequest(),
                     handle -> handle.attach(VulnerabilityPolicyDao.class).getBundleByUuid(uuid));
             if (bundle == null) {
                 throw new NotFoundException();

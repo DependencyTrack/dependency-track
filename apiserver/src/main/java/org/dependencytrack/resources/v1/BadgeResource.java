@@ -240,14 +240,17 @@ public class BadgeResource extends AbstractApiResource {
         }
     }
 
-    private static boolean isBadgeEnabled() {
-        return Boolean.TRUE.equals(
-                withJdbiHandle(handle -> handle.attach(ConfigPropertyDao.class).isEnabled(GENERAL_BADGE_ENABLED)));
+    private boolean isBadgeEnabled() {
+        return Boolean.TRUE.equals(withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(ConfigPropertyDao.class).isEnabled(GENERAL_BADGE_ENABLED)));
     }
 
-    private static @Nullable String getBaseUrl() {
-        return withJdbiHandle(handle -> handle.attach(ConfigPropertyDao.class)
-                .getOptionalValue(GENERAL_BASE_URL)
-                .orElse(null));
+    private @Nullable String getBaseUrl() {
+        return withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(ConfigPropertyDao.class)
+                        .getOptionalValue(GENERAL_BASE_URL)
+                        .orElse(null));
     }
 }

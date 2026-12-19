@@ -19,8 +19,9 @@
 package org.dependencytrack.model;
 
 import org.dependencytrack.PersistenceCapableTest;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 public class ComponentOccurrenceTest extends PersistenceCapableTest {
 
@@ -42,6 +43,6 @@ public class ComponentOccurrenceTest extends PersistenceCapableTest {
         qm.getPersistenceManager().evictAll();
 
         final var persistedOccurrence = qm.getObjectById(ComponentOccurrence.class, occ.getId());
-        Assertions.assertEquals(300, persistedOccurrence.getLocation().length());
+        assertThat(persistedOccurrence.getLocation()).hasSize(300);
     }
 }

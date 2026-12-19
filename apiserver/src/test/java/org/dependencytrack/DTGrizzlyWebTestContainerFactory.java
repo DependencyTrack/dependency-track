@@ -28,7 +28,7 @@ import org.glassfish.jersey.test.spi.TestContainerFactory;
 
 import java.net.URI;
 
-import static org.junit.jupiter.api.Assertions.fail;
+import static org.assertj.core.api.Assertions.fail;
 
 /**
  * Custom factory needed to instantiate a TestContainer allowing body payload for DELETE method.
@@ -48,7 +48,7 @@ public class DTGrizzlyWebTestContainerFactory implements TestContainerFactory {
             HttpServer server = (HttpServer) FieldUtils.readDeclaredField(testContainer, "server", true);
             server.getServerConfiguration().setAllowPayloadForUndefinedHttpMethods(true);
         } catch (IllegalAccessException e) {
-            fail(e.getMessage());
+            fail(e.getMessage(), e);
         }
         return testContainer;
     }

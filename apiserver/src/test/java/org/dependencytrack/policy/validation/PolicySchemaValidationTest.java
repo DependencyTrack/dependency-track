@@ -35,7 +35,6 @@ import java.util.List;
 
 import static org.apache.commons.io.IOUtils.resourceToString;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PolicySchemaValidationTest {
 
@@ -60,7 +59,7 @@ class PolicySchemaValidationTest {
                 resourceToString("/unit/policy/vulnerability-policy-v1-valid.yaml", StandardCharsets.UTF_8);
         JsonNode jsonNode = yamlMapper.readTree(policyContent);
         List<Error> errors = schema.validate(jsonNode);
-        assertTrue(errors.isEmpty());
+        assertThat(errors).isEmpty();
     }
 
     @Test

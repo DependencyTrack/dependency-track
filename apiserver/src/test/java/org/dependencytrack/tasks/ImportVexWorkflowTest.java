@@ -50,7 +50,7 @@ import java.util.UUID;
 
 import static org.apache.commons.io.IOUtils.resourceToURL;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_PROJECT_UUID;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_VEX_UPLOAD_TOKEN;
 import static org.dependencytrack.dex.api.payload.PayloadConverters.protoConverter;
@@ -113,7 +113,7 @@ class ImportVexWorkflowTest extends PersistenceCapableTest {
                 .anySatisfy(notification -> assertThat(notification.getGroup()).isEqualTo(GROUP_VEX_CONSUMED))
                 .anySatisfy(notification -> assertThat(notification.getGroup()).isEqualTo(GROUP_VEX_PROCESSED));
 
-        assertThatThrownBy(() -> fileStorage.get(vexFileMetadata)).isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(vexFileMetadata));
     }
 
     @Test
@@ -128,7 +128,7 @@ class ImportVexWorkflowTest extends PersistenceCapableTest {
         workflowTest.awaitRunStatus(runId, WorkflowRunStatus.FAILED);
 
         assertThat(getNotificationOutbox()).isEmpty();
-        assertThatThrownBy(() -> fileStorage.get(vexFileMetadata)).isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(vexFileMetadata));
     }
 
     @Test
@@ -153,7 +153,7 @@ class ImportVexWorkflowTest extends PersistenceCapableTest {
         workflowTest.awaitRunStatus(runId, WorkflowRunStatus.FAILED);
 
         assertThat(getNotificationOutbox()).isEmpty();
-        assertThatThrownBy(() -> fileStorage.get(vexFileMetadata)).isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class).isThrownBy(() -> fileStorage.get(vexFileMetadata));
     }
 
     private UUID startWorkflow(Project project, FileMetadata vexFileMetadata) {

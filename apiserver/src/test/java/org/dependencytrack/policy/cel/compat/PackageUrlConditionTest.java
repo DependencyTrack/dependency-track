@@ -32,7 +32,6 @@ import org.junit.jupiter.params.provider.MethodSource;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class PackageUrlConditionTest extends PersistenceCapableTest {
 
@@ -140,8 +139,8 @@ public class PackageUrlConditionTest extends PersistenceCapableTest {
             List<PolicyViolation> violations = qm.getAllPolicyViolations(component);
             assertThat(violations).hasSize(1);
             PolicyViolation violation = violations.get(0);
-            assertEquals(component, violation.getComponent());
-            assertEquals(condition, violation.getPolicyCondition());
+            assertThat(violation.getComponent()).isEqualTo(component);
+            assertThat(violation.getPolicyCondition()).isEqualTo(condition);
         } else {
             assertThat(qm.getAllPolicyViolations(component)).isEmpty();
         }

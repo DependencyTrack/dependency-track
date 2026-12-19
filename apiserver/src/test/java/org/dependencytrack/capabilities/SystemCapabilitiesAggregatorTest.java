@@ -26,7 +26,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 class SystemCapabilitiesAggregatorTest {
 
@@ -35,9 +35,9 @@ class SystemCapabilitiesAggregatorTest {
         final var providerA = new DummyProvider("foo", Map.of("a", true));
         final var providerB = new DummyProvider("foo", Map.of("b", false));
 
-        assertThatThrownBy(() -> new SystemCapabilitiesAggregator(List.of(providerA, providerB), null))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Duplicate capability namespace 'foo'");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> new SystemCapabilitiesAggregator(List.of(providerA, providerB), null))
+                .withMessageContaining("Duplicate capability namespace 'foo'");
     }
 
     @Test
@@ -160,9 +160,9 @@ class SystemCapabilitiesAggregatorTest {
         final var providers =
                 List.<CapabilityProvider>of(new DummyProvider("ns", Map.of()), new PublicProvider("ns", Map.of()));
 
-        assertThatThrownBy(() -> new SystemCapabilitiesAggregator(providers, null))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Duplicate capability namespace 'ns'");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> new SystemCapabilitiesAggregator(providers, null))
+                .withMessageContaining("Duplicate capability namespace 'ns'");
     }
 
     private record DummyProvider(String namespace, Map<String, Object> capabilities) implements CapabilityProvider {}

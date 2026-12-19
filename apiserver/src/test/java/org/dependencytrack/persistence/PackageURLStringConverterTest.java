@@ -19,8 +19,9 @@
 package org.dependencytrack.persistence;
 
 import com.github.packageurl.PackageURL;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 public class PackageURLStringConverterTest {
 
@@ -28,13 +29,13 @@ public class PackageURLStringConverterTest {
     public void testConvertToAttributeStr() throws Exception {
         PackageURLStringConverter converter = new PackageURLStringConverter();
         PackageURL purl = converter.convertToAttribute("pkg:maven/acme/example@1.0.0?type=jar");
-        Assertions.assertEquals(purl.toString(), "pkg:maven/acme/example@1.0.0?type=jar");
+        assertThat(purl.toString()).isEqualTo("pkg:maven/acme/example@1.0.0?type=jar");
     }
 
     @Test
     public void testConvertToDatastoreUrl() throws Exception {
         PackageURLStringConverter converter = new PackageURLStringConverter();
         String purlString = converter.convertToDatastore(new PackageURL("pkg:maven/acme/example@1.0.0?type=jar"));
-        Assertions.assertEquals("pkg:maven/acme/example@1.0.0?type=jar", purlString);
+        assertThat(purlString).isEqualTo("pkg:maven/acme/example@1.0.0?type=jar");
     }
 }

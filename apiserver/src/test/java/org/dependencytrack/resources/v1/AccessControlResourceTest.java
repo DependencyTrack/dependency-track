@@ -26,7 +26,6 @@ import org.dependencytrack.ResourceTest;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.model.Project;
 import org.glassfish.jersey.server.ResourceConfig;
-import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
@@ -239,7 +238,7 @@ public class AccessControlResourceTest extends ResourceTest {
                 .header(X_API_KEY, apiKey)
                 .get();
         assertThat(response.getStatus()).isEqualTo(200);
-        Assertions.assertEquals(String.valueOf(0), response.getHeaderString(TOTAL_COUNT_HEADER));
+        assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("0");
 
         // One project assigned to super team
         response = jersey.target(V1_ACL + "/team/" + super.team.getUuid())
@@ -247,6 +246,6 @@ public class AccessControlResourceTest extends ResourceTest {
                 .header(X_API_KEY, apiKey)
                 .get();
         assertThat(response.getStatus()).isEqualTo(200);
-        Assertions.assertEquals(String.valueOf(1), response.getHeaderString(TOTAL_COUNT_HEADER));
+        assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("1");
     }
 }

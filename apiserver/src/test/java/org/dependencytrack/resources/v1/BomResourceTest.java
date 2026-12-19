@@ -125,8 +125,8 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.json;
 import static org.apache.commons.io.IOUtils.resourceToByteArray;
 import static org.apache.commons.io.IOUtils.resourceToString;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNoException;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_BOM_UPLOAD_TOKEN;
 import static org.dependencytrack.dex.DexWorkflowLabels.WF_LABEL_PROJECT_UUID;
 import static org.dependencytrack.model.ConfigPropertyConstants.BOM_ORIGINAL_RETENTION_ENABLED;
@@ -1761,8 +1761,8 @@ class BomResourceTest extends ResourceTest {
 
         final var workflowArg = (ImportBomArg) captor.getValue().argument();
 
-        assertThatThrownBy(() -> fileStorage.get(workflowArg.getBomFileMetadata()))
-                .isInstanceOf(NoSuchFileException.class);
+        assertThatExceptionOfType(NoSuchFileException.class)
+                .isThrownBy(() -> fileStorage.get(workflowArg.getBomFileMetadata()));
     }
 
     @Test

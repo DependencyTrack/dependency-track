@@ -33,7 +33,6 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class LegacyConfigPropertyValidatorTest {
 
@@ -63,10 +62,10 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue(legacyProperty, "/path/to/secret")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Legacy file-secret properties are no longer supported")
-                .hasMessageContaining(legacyProperty);
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("Legacy file-secret properties are no longer supported")
+                .withMessageContaining(legacyProperty);
     }
 
     static Stream<String> legacyFileSecretProperties() {
@@ -79,10 +78,10 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("alpine.cors.allow.origin", "*")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Legacy Dependency-Track v4 configuration properties")
-                .hasMessageContaining("alpine.cors.allow.origin");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("Legacy Dependency-Track v4 configuration properties")
+                .withMessageContaining("alpine.cors.allow.origin");
     }
 
     @Test
@@ -91,11 +90,11 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("dt.task.portfolio-analysis.cron", "0 6 * * *")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no longer supported")
-                .hasMessageContaining("dt.task.portfolio-analysis.cron")
-                .hasMessageContaining("dt.task.portfolio-analysis.max-analysis-age-ms");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("no longer supported")
+                .withMessageContaining("dt.task.portfolio-analysis.cron")
+                .withMessageContaining("dt.task.portfolio-analysis.max-analysis-age-ms");
     }
 
     @ParameterizedTest
@@ -124,11 +123,11 @@ class LegacyConfigPropertyValidatorTest {
         final Config config =
                 new SmallRyeConfigBuilder().withDefaultValue(oldName, "value").build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Legacy Dependency-Track v5.0.0-rc.1 configuration properties")
-                .hasMessageContaining(oldName)
-                .hasMessageContaining(newName);
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("Legacy Dependency-Track v5.0.0-rc.1 configuration properties")
+                .withMessageContaining(oldName)
+                .withMessageContaining(newName);
     }
 
     static Stream<Arguments> legacyV5Rc1Renames() {
@@ -144,12 +143,12 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("dt.init.and.exit", "true")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("dt.cors.allow.origin -> dt.cors.allowed-origins")
-                .hasMessageContaining(
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("dt.cors.allow.origin -> dt.cors.allowed-origins")
+                .withMessageContaining(
                         "dt.http.timeout.connection -> dt.http.connect-timeout-ms (now milliseconds, was seconds)")
-                .hasMessageContaining("dt.init.and.exit -> dt.init-tasks.exit-after-completion");
+                .withMessageContaining("dt.init.and.exit -> dt.init-tasks.exit-after-completion");
     }
 
     @Test
@@ -172,9 +171,9 @@ class LegacyConfigPropertyValidatorTest {
                 .withSources(new EnvConfigSource(Map.of("DT_HTTP_TIMEOUT_CONNECTION", "30"), 300))
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("dt.http.timeout.connection -> dt.http.connect-timeout-ms");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("dt.http.timeout.connection -> dt.http.connect-timeout-ms");
     }
 
     @Test
@@ -183,9 +182,9 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("vulnerability.policy.bundle.url", "https://example.com/bundle.zip")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("vulnerability.policy.bundle.url -> dt.vuln-policy-bundle.url");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("vulnerability.policy.bundle.url -> dt.vuln-policy-bundle.url");
     }
 
     @Test
@@ -195,9 +194,9 @@ class LegacyConfigPropertyValidatorTest {
                         Map.of("VULNERABILITY_POLICY_BUNDLE_URL", "https://example.com/bundle.zip"), 300))
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("vulnerability.policy.bundle.url -> dt.vuln-policy-bundle.url");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("vulnerability.policy.bundle.url -> dt.vuln-policy-bundle.url");
     }
 
     @Test
@@ -206,9 +205,9 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("dt.task.tag.maintenance.cron", "1 * * * *")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("dt.task.tag.maintenance.cron -> dt.task.tag-maintenance.cron");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("dt.task.tag.maintenance.cron -> dt.task.tag-maintenance.cron");
     }
 
     @Test
@@ -217,9 +216,9 @@ class LegacyConfigPropertyValidatorTest {
                 .withSources(new EnvConfigSource(Map.of("ALPINE_BCRYPT_ROUNDS", "4"), 300))
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("alpine.bcrypt.rounds");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("alpine.bcrypt.rounds");
     }
 
     @Test
@@ -237,9 +236,9 @@ class LegacyConfigPropertyValidatorTest {
                 .withDefaultValue("no.proxy", "localhost,127.0.0.1")
                 .build();
 
-        assertThatThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("no.proxy -> dt.http.proxy.exclusions");
+        assertThatExceptionOfType(IllegalStateException.class)
+                .isThrownBy(() -> LegacyConfigPropertyValidator.validate(config))
+                .withMessageContaining("no.proxy -> dt.http.proxy.exclusions");
     }
 
     @Test

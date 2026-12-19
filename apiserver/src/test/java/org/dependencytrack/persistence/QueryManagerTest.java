@@ -30,7 +30,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class QueryManagerTest extends PersistenceCapableTest {
 
@@ -57,9 +56,9 @@ public class QueryManagerTest extends PersistenceCapableTest {
         transientProject.setName(project.getName());
         transientProject.setCollectionLogic(ProjectCollectionLogic.AGGREGATE_DIRECT_CHILDREN);
 
-        assertThatThrownBy(() -> qm.updateProject(transientProject, false))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A project with components or services cannot be converted to a collection project.");
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(() -> qm.updateProject(transientProject, false))
+                .withMessage("A project with components or services cannot be converted to a collection project.");
     }
 
     @Test
@@ -68,9 +67,9 @@ public class QueryManagerTest extends PersistenceCapableTest {
         project.setName("acme-app");
         project.setCollectionLogic(ProjectCollectionLogic.AGGREGATE_DIRECT_CHILDREN_WITH_TAG);
 
-        assertThatThrownBy(() -> qm.createProject(project, List.of(), false))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("A collection tag must be specified for AGGREGATE_DIRECT_CHILDREN_WITH_TAG logic.");
+        assertThatExceptionOfType(IllegalArgumentException.class)
+                .isThrownBy(() -> qm.createProject(project, List.of(), false))
+                .withMessage("A collection tag must be specified for AGGREGATE_DIRECT_CHILDREN_WITH_TAG logic.");
     }
 
     @Test

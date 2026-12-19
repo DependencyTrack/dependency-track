@@ -26,6 +26,7 @@ import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaParameter;
+import com.tngtech.archunit.core.domain.properties.HasAnnotations;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ConditionEvents;
@@ -63,7 +64,8 @@ class RestApiArchitectureTest {
     private static final Set<String> PERMISSION_ANNOTATION_ALLOWLIST = Set.of(
             "org.dependencytrack.resources.v1.CalculatorResource.getCvssScores(java.lang.String)",
             "org.dependencytrack.resources.v1.CalculatorResource.getOwaspRRScores(java.lang.String)",
-            "org.dependencytrack.resources.v1.ConfigPropertyResource.getInternalConfigProperty(java.lang.String, java.lang.String)",
+            "org.dependencytrack.resources.v1.ConfigPropertyResource.getInternalConfigProperty(java.lang.String,"
+                    + " java.lang.String)",
             "org.dependencytrack.resources.v1.CweResource.getCwe(int)",
             "org.dependencytrack.resources.v1.CweResource.getCwes()",
             "org.dependencytrack.resources.v1.EventResource.isTokenBeingProcessed(java.lang.String)",
@@ -90,8 +92,9 @@ class RestApiArchitectureTest {
             Context.class.getName());
 
     private static final String API_V1_JDO_BECAUSE = """
-            Persistence models used as request or response bodies tie the API contract to the database schema. \
-            Use dedicated request and response classes.""";
+        Persistence models used as request or response bodies tie the API contract to the database schema. \
+        Use dedicated request and response classes.\
+        """;
 
     @ArchTest
     static void resourceMethodsMustDeclarePermissions(JavaClasses classes) {
@@ -102,10 +105,11 @@ class RestApiArchitectureTest {
                 .resideInAnyPackage("alpine.server.resources..", "org.dependencytrack.resources..")
                 .should(beAnnotatedWithPermissionRequiredOrAuthenticationNotRequired())
                 .because("""
-                            Without @PermissionRequired, any authenticated caller can invoke the endpoint. \
-                            Declaring the permission, or @AuthenticationNotRequired for public endpoints, \
-                            makes that choice explicit. Endpoints that intentionally require only \
-                            authentication belong in PERMISSION_ANNOTATION_ALLOWLIST.""")
+                    Without @PermissionRequired, any authenticated caller can invoke the endpoint. \
+                    Declaring the permission, or @AuthenticationNotRequired for public endpoints, \
+                    makes that choice explicit. Endpoints that intentionally require only \
+                    authentication belong in PERMISSION_ANNOTATION_ALLOWLIST.\
+                    """)
                 .check(classes);
     }
 
@@ -121,8 +125,24 @@ class RestApiArchitectureTest {
                 .should()
                 .beAssignableTo(AbstractApiResource.class)
                 .because("""
-                            Resource classes must extend AbstractApiResource to have access \
-                            to helper methods for project access control enforcement.""")
+                    Resource classes must extend AbstractApiResource to have access \
+                    to helper methods for project access control enforcement.\
+                    """)
+                .check(classes);
+    }
+
+    @ArchTest
+    static void v1EndpointsMustNotBeAdded(JavaClasses classes) {
+        FreezingArchRule.freeze(methods()
+                        .that(areResourceMethods())
+                        .and()
+                        .areDeclaredInClassesThat()
+                        .resideInAnyPackage("alpine.server.resources..", "org.dependencytrack.resources.v1..")
+                        .should(notAddEndpoints())
+                        .because("""
+                            API v1 is in maintenance mode. Add new endpoints to API v2, starting with the OpenAPI spec. \
+                            Extending or fixing existing v1 endpoints is fine. See api/README.md.\
+                            """))
                 .check(classes);
     }
 
@@ -183,6 +203,28 @@ class RestApiArchitectureTest {
         };
     }
 
+    // Identifies endpoints by HTTP method and URL, so that parameters can still be added and renamed.
+    private static ArchCondition<JavaMethod> notAddEndpoints() {
+        return new ArchCondition<>("not add endpoints") {
+            @Override
+            public void check(JavaMethod method, ConditionEvents events) {
+                final String path = "/%s/%s"
+                        .formatted(pathOf(method.getOwner()), pathOf(method))
+                        .replaceAll("\\{\\w+", "{")
+                        .replaceAll("/+", "/")
+                        .replaceAll("/$", "");
+                for (JavaAnnotation<?> annotation : method.getAnnotations()) {
+                    if (annotation.getRawType().isAnnotatedWith(HttpMethod.class)) {
+                        events.add(violated(
+                                method,
+                                "%s %s is an API v1 endpoint"
+                                        .formatted(annotation.getRawType().getSimpleName(), path)));
+                    }
+                }
+            }
+        };
+    }
+
     private static ArchCondition<JavaMethod> notAcceptJdoModelClassesAsRequestBody() {
         return new ArchCondition<>("not accept JDO model classes as request body") {
             @Override
@@ -222,6 +264,12 @@ class RestApiArchitectureTest {
                 .anyMatch(ifaceMethod -> ifaceMethod.getName().equals(method.getName())
                         && ifaceMethod.getRawParameterTypes().equals(method.getRawParameterTypes())
                         && ifaceMethod.isMetaAnnotatedWith(HttpMethod.class));
+    }
+
+    private static String pathOf(HasAnnotations<?> element) {
+        return element.isAnnotatedWith(Path.class)
+                ? element.getAnnotationOfType(Path.class).value()
+                : "";
     }
 
     private static boolean isRequestBodyParameter(JavaParameter parameter) {

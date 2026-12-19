@@ -27,7 +27,7 @@ import com.nimbusds.oauth2.sdk.http.HTTPRequest;
 import com.nimbusds.oauth2.sdk.http.HTTPResponse;
 import com.nimbusds.oauth2.sdk.id.Issuer;
 import com.nimbusds.openid.connect.sdk.op.OIDCProviderMetadata;
-import jakarta.annotation.Nullable;
+import org.jspecify.annotations.Nullable;
 import net.minidev.json.JSONObject;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.slf4j.Logger;

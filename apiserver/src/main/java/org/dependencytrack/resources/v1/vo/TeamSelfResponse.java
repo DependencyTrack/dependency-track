@@ -21,8 +21,6 @@ package org.dependencytrack.resources.v1.vo;
 import alpine.model.Permission;
 import alpine.model.Team;
 
-import jakarta.annotation.Nonnull;
-
 import java.util.List;
 import java.util.UUID;
 
@@ -38,7 +36,7 @@ public final class TeamSelfResponse {
     private final String name;
     private final List<Permission> permissions;
 
-    public TeamSelfResponse(@Nonnull final Team source) {
+    public TeamSelfResponse(final Team source) {
         uuid = source.getUuid();
         name = source.getName();
         permissions = source.getPermissions();

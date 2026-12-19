@@ -16,12 +16,11 @@
  * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) OWASP Foundation. All Rights Reserved.
  */
-package org.dependencytrack.common;
+package org.dependencytrack.architecture;
 
-import com.tngtech.archunit.core.importer.ImportOption.DoNotIncludeTests;
-import com.tngtech.archunit.junit.AnalyzeClasses;
+import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.junit.ArchTest;
-import com.tngtech.archunit.lang.ArchRule;
+import org.dependencytrack.common.HttpClient;
 
 import static com.tngtech.archunit.core.domain.JavaAccess.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
@@ -29,24 +28,24 @@ import static com.tngtech.archunit.core.domain.properties.HasName.Predicates.nam
 import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
-@AnalyzeClasses(packages = "org.dependencytrack", importOptions = DoNotIncludeTests.class)
+@AnalyzeMainClasses
 class HttpClientArchitectureTest {
 
     @ArchTest
-    @SuppressWarnings("unused")
-    static final ArchRule mustOnlyCreateHttpClientsThroughWrapper = noClasses()
-            .that()
-            .areNotAssignableTo(HttpClient.class)
-            .and()
-            .resideOutsideOfPackage("org.dependencytrack.plugin.testing..")
-            // Workaround for the fact that ArchUnit's callMethod() predicate
-            // does not yet inspect lambda code: https://github.com/TNG/ArchUnit/issues/981
-            .should()
-            .accessTargetWhere(target(owner(equivalentTo(java.net.http.HttpClient.class)))
-                    .and(nameMatching("newBuilder|newHttpClient")))
-            .because("""
+    static void mustOnlyCreateHttpClientsThroughWrapper(JavaClasses classes) {
+        noClasses()
+                .that()
+                .areNotAssignableTo(HttpClient.class)
+                // Workaround for the fact that ArchUnit's callMethod() predicate
+                // does not yet inspect lambda code: https://github.com/TNG/ArchUnit/issues/981
+                .should()
+                .accessTargetWhere(target(owner(equivalentTo(java.net.http.HttpClient.class)))
+                        .and(nameMatching("newBuilder|newHttpClient")))
+                .because("""
                 HTTP clients must be created through org.dependencytrack.common.HttpClient, \
                 or obtained from ExtensionContext in plugins. Other clients bypass \
                 dt.outbound.allowed-destinations and the proxy configuration.\
-                """);
+                """)
+                .check(classes);
+    }
 }

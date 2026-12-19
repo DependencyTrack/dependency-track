@@ -940,6 +940,88 @@ class MirrorVulnDataSourceActivityTest extends PersistenceCapableTest {
     }
 
     @Test
+    void shouldProcessDrupalVulnOfComposerDataSource() throws Exception {
+        final var bovJson = /* language=JSON */ """
+                {
+                  "components": [
+                    {
+                      "bomRef": "5a2b5a5c-8f0f-3b1e-9f0c-0d3f8b9d5b11",
+                      "name": "drupal/typogrify",
+                      "purl": "pkg:composer/drupal/typogrify"
+                    }
+                  ],
+                  "vulnerabilities": [
+                    {
+                      "id": "SA-CONTRIB-2024-002",
+                      "source": { "name": "DRUPAL" },
+                      "description": "Typogrify - Moderately critical - Cross Site Scripting - SA-CONTRIB-2024-002",
+                      "published": "2024-01-10T18:00:05Z",
+                      "ratings": [
+                        { "severity": "SEVERITY_MEDIUM" }
+                      ],
+                      "advisories": [
+                        { "url": "https://www.drupal.org/sa-contrib-2024-002" }
+                      ],
+                      "references": [
+                        { "id": "CVE-2024-13238", "source": { "name": "NVD" } }
+                      ],
+                      "properties": [
+                        {
+                          "name": "dependency-track:vuln:title",
+                          "value": "Typogrify - Moderately critical - Cross Site Scripting - SA-CONTRIB-2024-002"
+                        }
+                      ],
+                      "affects": [
+                        {
+                          "ref": "5a2b5a5c-8f0f-3b1e-9f0c-0d3f8b9d5b11",
+                          "versions": [
+                            { "range": "vers:composer/<1.3.0.0" }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """;
+
+        final Bom bov = generateBomFromJson(bovJson);
+
+        final var dataSourceMock = mock(VulnDataSource.class);
+        doReturn(true, false).when(dataSourceMock).hasNext();
+        doReturn(bov).when(dataSourceMock).next();
+
+        final var activity = new MirrorVulnDataSourceActivity(createPluginManager("composer", dataSourceMock));
+        activity.execute(
+                mock(ActivityContext.class),
+                MirrorVulnDataSourceArg.newBuilder()
+                        .setDataSourceName("composer")
+                        .setSourceName("COMPOSER")
+                        .build());
+
+        final Vulnerability vuln = qm.getVulnerabilityByVulnId("DRUPAL", "SA-CONTRIB-2024-002");
+        assertThat(vuln).isNotNull();
+        assertThat(vuln.getTitle())
+                .isEqualTo("Typogrify - Moderately critical - Cross Site Scripting - SA-CONTRIB-2024-002");
+        assertThat(vuln.getSeverity()).isEqualTo(Severity.MEDIUM);
+        assertThat(vuln.getVulnerableSoftware()).satisfiesExactly(vs -> {
+            assertThat(vs.getPurl()).isEqualTo("pkg:composer/drupal/typogrify");
+            assertThat(vs.getVersionEndExcluding()).isEqualTo("1.3.0.0");
+        });
+        assertThat(getAffectedVersionAttributions(vuln))
+                .extracting(AffectedVersionAttribution::getSource)
+                .containsExactly(Vulnerability.Source.COMPOSER);
+
+        assertThat(qm.getVulnerabilityAliases(vuln))
+                .satisfiesExactly(alias -> assertThat(alias.getCveId()).isEqualTo("CVE-2024-13238"));
+
+        final var cve = new Vulnerability();
+        cve.setVulnId("CVE-2024-13238");
+        cve.setSource(Vulnerability.Source.NVD);
+        assertThat(qm.getVulnerabilityAliases(cve))
+                .satisfiesExactly(alias -> assertThat(alias.getDrupalId()).isEqualTo("SA-CONTRIB-2024-002"));
+    }
+
+    @Test
     void shouldProcessVulnWithoutAffects() throws Exception {
         final var bovJson = """
                 {

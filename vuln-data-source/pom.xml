@@ -29,6 +29,7 @@
     <name>Vulnerability Data Source :: Parent</name>
     <modules>
         <module>api</module>
+        <module>composer</module>
         <module>github</module>
         <module>jvn</module>
         <module>nvd</module>

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dependencytrack.org/schemas/composer-vuln-data-source-config-v1.schema.json",
+  "type": "object",
+  "javaInterfaces": [
+    "org.dependencytrack.plugin.api.config.RuntimeConfig"
+  ],
+  "properties": {
+    "enabled": {
+      "type": "boolean",
+      "title": "Enabled",
+      "description": "Whether the Composer data source should be enabled.",
+      "existingJavaType": "boolean"
+    },
+    "aliasSyncEnabled": {
+      "type": "boolean",
+      "title": "Alias Synchronization Enabled",
+      "description": "Whether to include alias information in vulnerability data."
+    },
+    "repositoryUrls": {
+      "type": "array",
+      "title": "Repository URLs",
+      "description": "Base URLs of the Composer repositories to mirror security advisories from, for example `https://packages.drupal.org/8` or `https://packagist.org`.  \nA repository **must** advertise a `security-advisories` API in its `packages.json`. Repositories that require authentication are not supported.",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "title": "Repository URL",
+        "format": "uri",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "enabled"
+  ]
+}

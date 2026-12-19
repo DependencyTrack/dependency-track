@@ -1,0 +1,107 @@
+{
+  "advisories": {
+    "yiisoft/yii2": [
+      {
+        "advisoryId": "PKSA-pmpc-8m2s-x8bf",
+        "packageName": "yiisoft/yii2",
+        "remoteId": "GHSA-4c64-w8fg-xcq2",
+        "title": "Yii Cross-site Scripting Framework vulnerability",
+        "link": "https://github.com/advisories/GHSA-4c64-w8fg-xcq2",
+        "cve": "CVE-2017-11516",
+        "affectedVersions": "=2.0.12",
+        "source": "GitHub",
+        "reportedAt": "2022-05-17 02:26:08",
+        "composerRepository": "https://packagist.org",
+        "severity": "medium",
+        "sources": [
+          {
+            "name": "GitHub",
+            "remoteId": "GHSA-4c64-w8fg-xcq2"
+          }
+        ]
+      },
+      {
+        "advisoryId": "PKSA-hb8b-2qmh-yv87",
+        "packageName": "yiisoft/yii2",
+        "remoteId": "yiisoft/yii2/CVE-2018-7269.yaml",
+        "title": "Potential SQL injection in methods `yii\\db\\ActiveRecord::findOne()` and `::findAll()`",
+        "link": "https://www.yiiframework.com/news/168/releasing-yii-2-0-15-and-database-extensions-with-security-fixes/",
+        "cve": "CVE-2018-7269",
+        "affectedVersions": "<2.0.12.1|>=2.0.13,<2.0.13.2|>=2.0.14,<2.0.15",
+        "source": "FriendsOfPHP/security-advisories",
+        "reportedAt": "2018-03-20 10:14:23",
+        "composerRepository": "https://packagist.org",
+        "severity": null,
+        "sources": [
+          {
+            "name": "FriendsOfPHP/security-advisories",
+            "remoteId": "yiisoft/yii2/CVE-2018-7269.yaml"
+          }
+        ]
+      }
+    ],
+    "yiisoft/yii2-dev": [
+      {
+        "advisoryId": "PKSA-m8s5-9md2-1drh",
+        "packageName": "yiisoft/yii2-dev",
+        "remoteId": "GHSA-4c64-w8fg-xcq2",
+        "title": "Yii Cross-site Scripting Framework vulnerability",
+        "link": "https://github.com/advisories/GHSA-4c64-w8fg-xcq2",
+        "cve": "CVE-2017-11516",
+        "affectedVersions": "=2.0.12",
+        "source": "GitHub",
+        "reportedAt": "2022-05-17 02:26:08",
+        "composerRepository": "https://packagist.org",
+        "severity": "medium",
+        "sources": [
+          {
+            "name": "GitHub",
+            "remoteId": "GHSA-4c64-w8fg-xcq2"
+          }
+        ]
+      }
+    ],
+    "paragonie/sodium_compat": [
+      {
+        "advisoryId": "PKSA-32g2-byr9-drtw",
+        "packageName": "paragonie/sodium_compat",
+        "remoteId": "paragonie/sodium_compat/2026-08-18.yaml",
+        "title": "Incorrect Ed25519 public key validation",
+        "link": "https://github.com/paragonie/sodium_compat/pull/206",
+        "cve": null,
+        "affectedVersions": ">=2,<2.5.1|<1.24.1",
+        "source": "FriendsOfPHP/security-advisories",
+        "reportedAt": "2026-08-18 00:00:00",
+        "composerRepository": "https://packagist.org",
+        "severity": null,
+        "sources": [
+          {
+            "name": "FriendsOfPHP/security-advisories",
+            "remoteId": "paragonie/sodium_compat/2026-08-18.yaml"
+          }
+        ]
+      }
+    ],
+    "laminas/laminas-session": [
+      {
+        "advisoryId": "PKSA-1hv9-tg79-ww3r",
+        "packageName": "laminas/laminas-session",
+        "remoteId": "GHSA-6m7g-c5jv-w9g5",
+        "title": "Session hijack via RemoteAddr and HttpUserAgent validator flaw",
+        "link": "https://github.com/laminas/laminas-session/security/advisories/GHSA-6m7g-c5jv-w9g5",
+        "cve": null,
+        "affectedVersions": "<=2.26.0|2.27.0|2.28.0 - 2.28.1",
+        "source": "GitHubRepository",
+        "reportedAt": "2026-12-15 15:01:52",
+        "composerRepository": "https://packagist.org",
+        "severity": "medium",
+        "sources": [
+          {
+            "name": "GitHubRepository",
+            "remoteId": "GHSA-6m7g-c5jv-w9g5"
+          }
+        ]
+      }
+    ]
+  }
+}

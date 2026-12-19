@@ -34,6 +34,7 @@ import org.dependencytrack.vulnanalysis.ossindex.OssIndexVulnAnalyzerPlugin;
 import org.dependencytrack.vulnanalysis.snyk.SnykVulnAnalyzerPlugin;
 import org.dependencytrack.vulnanalysis.trivy.TrivyVulnAnalyzerPlugin;
 import org.dependencytrack.vulnanalysis.vulndb.VulnDbVulnAnalyzerPlugin;
+import org.dependencytrack.vulndatasource.composer.ComposerVulnDataSourcePlugin;
 import org.dependencytrack.vulndatasource.github.GitHubVulnDataSourcePlugin;
 import org.dependencytrack.vulndatasource.jvn.JvnVulnDataSourcePlugin;
 import org.dependencytrack.vulndatasource.nvd.NvdVulnDataSourcePlugin;
@@ -100,6 +101,7 @@ class PluginInitializerTest extends PersistenceCapableTest {
                 .satisfiesExactlyInAnyOrder(
                         plugin -> assertThat(plugin).isInstanceOf(BuiltinKevDataSourcePlugin.class),
                         plugin -> assertThat(plugin).isInstanceOf(CheckmarxVulnAnalyzerPlugin.class),
+                        plugin -> assertThat(plugin).isInstanceOf(ComposerVulnDataSourcePlugin.class),
                         plugin -> assertThat(plugin).isInstanceOf(DefaultNotificationPublishersPlugin.class),
                         plugin -> assertThat(plugin).isInstanceOf(DefaultPackageMetadataResolutionPlugin.class),
                         plugin -> assertThat(plugin).isInstanceOf(GitHubVulnDataSourcePlugin.class),

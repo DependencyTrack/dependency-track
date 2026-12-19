@@ -76,6 +76,7 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>cache-provider-database</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -91,6 +92,7 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>datanucleus-plugin</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -106,6 +108,7 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>notification-publishing</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -152,11 +155,13 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-internal</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-checkmarx</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -167,31 +172,52 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>package-metadata-resolution</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-oss-index</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-snyk</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-trivy</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-analyzer-vuln-db</artifactId>
+            <version>${project.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.dependencytrack</groupId>
+            <artifactId>dex-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.dependencytrack</groupId>
+            <artifactId>dex-engine-api</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.dependencytrack</groupId>
+            <artifactId>dex-engine-migration</artifactId>
             <version>${project.version}</version>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>dex-engine</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -208,16 +234,19 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>file-storage-provider-local</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>file-storage-provider-memory</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>file-storage-provider-s3</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -228,6 +257,7 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>kev-data-source-builtin</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
@@ -238,21 +268,25 @@
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-data-source-github</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-data-source-jvn</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-data-source-nvd</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>org.dependencytrack</groupId>
             <artifactId>vuln-data-source-osv</artifactId>
             <version>${project.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <!-- Alpine -->
         <dependency>
@@ -362,8 +396,8 @@
             <artifactId>jetty-compression-gzip</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.eclipse.jetty.compression</groupId>
-            <artifactId>jetty-compression-zstandard</artifactId>
+            <groupId>com.github.luben</groupId>
+            <artifactId>zstd-jni</artifactId>
         </dependency>
         <dependency>
             <groupId>org.eclipse.jetty.compression</groupId>
@@ -435,10 +469,12 @@
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java-util</artifactId>
         </dependency>
+        <!-- StAX provider for CycloneDxValidator and Jackson XML, loaded via ServiceLoader. -->
         <dependency>
             <groupId>com.fasterxml.woodstox</groupId>
             <artifactId>woodstox-core</artifactId>
             <version>${lib.woodstox.version}</version>
+            <scope>runtime</scope>
         </dependency>
         <dependency>
             <groupId>io.github.nscuro</groupId>
@@ -463,14 +499,6 @@
         <dependency>
             <groupId>com.fasterxml.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.minio</groupId>
-            <artifactId>minio</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.squareup.okhttp3</groupId>
-            <artifactId>okhttp-jvm</artifactId>
         </dependency>
         <dependency>
             <groupId>org.glassfish.jersey.test-framework.providers</groupId>

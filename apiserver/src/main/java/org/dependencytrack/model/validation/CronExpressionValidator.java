@@ -20,6 +20,7 @@ package org.dependencytrack.model.validation;
 
 import com.asahaf.javacron.InvalidExpressionException;
 import com.asahaf.javacron.Schedule;
+import org.jspecify.annotations.Nullable;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -27,7 +28,7 @@ import jakarta.validation.ConstraintValidatorContext;
 public final class CronExpressionValidator implements ConstraintValidator<ValidCronExpression, String> {
 
     @Override
-    public boolean isValid(String value, ConstraintValidatorContext context) {
+    public boolean isValid(@Nullable String value, ConstraintValidatorContext context) {
         if (value == null) {
             return true;
         }

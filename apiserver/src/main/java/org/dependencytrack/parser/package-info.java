@@ -20,4 +20,7 @@
 /**
  * Package contains various parsers.
  */
+@NullMarked
 package org.dependencytrack.parser;
+
+import org.jspecify.annotations.NullMarked;

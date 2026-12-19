@@ -18,6 +18,8 @@
  */
 package org.dependencytrack.model.validation;
 
+import org.jspecify.annotations.Nullable;
+
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 
@@ -29,7 +31,7 @@ import java.util.UUID;
 public class ValidUuidValidator implements ConstraintValidator<ValidUuid, String> {
 
     @Override
-    public boolean isValid(final String uuidString, final ConstraintValidatorContext validatorContext) {
+    public boolean isValid(@Nullable String uuidString, ConstraintValidatorContext validatorContext) {
         if (uuidString == null) {
             // null-ness is expected to be validated using @NotNull
             return true;

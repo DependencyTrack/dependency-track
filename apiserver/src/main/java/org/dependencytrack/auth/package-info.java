@@ -20,4 +20,7 @@
 /**
  * Package containing authentication and authorization classes.
  */
+@NullMarked
 package org.dependencytrack.auth;
+
+import org.jspecify.annotations.NullMarked;

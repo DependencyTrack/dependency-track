@@ -18,7 +18,6 @@
  */
 package org.dependencytrack.resources.v2.exception;
 
-import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import jakarta.ws.rs.core.Response;
@@ -26,7 +25,6 @@ import jakarta.ws.rs.core.Response;
 /**
  * @since 5.0.0
  */
-@NullMarked
 public enum ProblemType {
     INVALID_SORT_FIELD("invalid-sort-field", 400, "Invalid sort field"),
     KEV_DATA_SOURCE_MIRROR_ALREADY_RUNNING("kev-data-source-mirror-already-running", 409),

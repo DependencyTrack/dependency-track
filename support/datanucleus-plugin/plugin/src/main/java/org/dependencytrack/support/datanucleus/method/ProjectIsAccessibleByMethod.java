@@ -27,6 +27,7 @@ import org.datanucleus.store.rdbms.sql.expression.ObjectExpression;
 import org.datanucleus.store.rdbms.sql.expression.SQLExpression;
 import org.datanucleus.store.rdbms.sql.expression.SQLLiteral;
 import org.datanucleus.store.rdbms.sql.method.SQLMethod;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.StringJoiner;
@@ -39,7 +40,7 @@ public class ProjectIsAccessibleByMethod implements SQLMethod {
     private static final String PROJECT_CLASS_NAME = "org.dependencytrack.model.Project";
 
     @Override
-    public SQLExpression getExpression(SQLStatement stmt, SQLExpression expr, List<SQLExpression> args) {
+    public SQLExpression getExpression(SQLStatement stmt, SQLExpression expr, @Nullable List<SQLExpression> args) {
         if (!(expr instanceof final ObjectExpression objectExpr)) {
             // DataNucleus should prevent this from ever happening since
             // the method is explicitly registered for java.lang.Object.

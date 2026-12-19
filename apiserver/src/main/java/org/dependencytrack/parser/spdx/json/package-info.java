@@ -20,4 +20,7 @@
 /**
  * Package contains JSON parser for processing SPDX license information.
  */
+@NullMarked
 package org.dependencytrack.parser.spdx.json;
+
+import org.jspecify.annotations.NullMarked;

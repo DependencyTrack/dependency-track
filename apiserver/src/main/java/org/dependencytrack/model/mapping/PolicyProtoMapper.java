@@ -25,6 +25,7 @@ import org.dependencytrack.model.License;
 import org.dependencytrack.model.LicenseGroup;
 import org.dependencytrack.model.Vulnerability;
 import org.dependencytrack.model.VulnerabilityAlias;
+import org.jspecify.annotations.Nullable;
 
 import java.math.BigDecimal;
 import java.util.Collections;
@@ -41,7 +42,7 @@ import static org.dependencytrack.util.PersistenceUtil.assertNonPersistent;
  */
 public class PolicyProtoMapper {
 
-    public static org.dependencytrack.proto.policy.v1.Component mapToProto(final Component component) {
+    public static org.dependencytrack.proto.policy.v1.Component mapToProto(@Nullable Component component) {
         if (component == null) {
             return org.dependencytrack.proto.policy.v1.Component.getDefaultInstance();
         }
@@ -80,7 +81,7 @@ public class PolicyProtoMapper {
         return protoBuilder.build();
     }
 
-    public static org.dependencytrack.proto.policy.v1.Vulnerability mapToProto(final Vulnerability vuln) {
+    public static org.dependencytrack.proto.policy.v1.Vulnerability mapToProto(@Nullable Vulnerability vuln) {
         if (vuln == null) {
             return org.dependencytrack.proto.policy.v1.Vulnerability.getDefaultInstance();
         }
@@ -126,7 +127,7 @@ public class PolicyProtoMapper {
         return protoBuilder.build();
     }
 
-    private static org.dependencytrack.proto.policy.v1.License mapToProto(final License license) {
+    private static org.dependencytrack.proto.policy.v1.License mapToProto(@Nullable License license) {
         if (license == null) {
             return org.dependencytrack.proto.policy.v1.License.getDefaultInstance();
         }
@@ -153,7 +154,7 @@ public class PolicyProtoMapper {
         return protoBuilder.build();
     }
 
-    private static org.dependencytrack.proto.policy.v1.License.Group mapToProto(final LicenseGroup licenseGroup) {
+    private static org.dependencytrack.proto.policy.v1.License.Group mapToProto(@Nullable LicenseGroup licenseGroup) {
         if (licenseGroup == null) {
             return org.dependencytrack.proto.policy.v1.License.Group.getDefaultInstance();
         }
@@ -170,7 +171,7 @@ public class PolicyProtoMapper {
     }
 
     private static Stream<org.dependencytrack.proto.policy.v1.Vulnerability.Alias> mapToProtos(
-            final VulnerabilityAlias alias) {
+            @Nullable VulnerabilityAlias alias) {
         if (alias == null) {
             return Stream.empty();
         }
@@ -195,19 +196,19 @@ public class PolicyProtoMapper {
         setter.accept(modelValue);
     }
 
-    private static Supplier<Double> asDouble(final BigDecimal bigDecimal) {
+    private static Supplier<Double> asDouble(@Nullable BigDecimal bigDecimal) {
         return () -> bigDecimal != null ? bigDecimal.doubleValue() : null;
     }
 
-    private static Supplier<String> asString(final Enum<?> enumInstance) {
+    private static Supplier<String> asString(@Nullable Enum<?> enumInstance) {
         return () -> enumInstance != null ? enumInstance.name() : null;
     }
 
-    private static Supplier<String> asString(final UUID uuid) {
+    private static Supplier<String> asString(@Nullable UUID uuid) {
         return () -> uuid != null ? uuid.toString() : null;
     }
 
-    private static Supplier<Timestamp> asTimestamp(final Date date) {
+    private static Supplier<Timestamp> asTimestamp(@Nullable Date date) {
         return () -> date != null ? Timestamps.fromDate(date) : null;
     }
 }

@@ -19,6 +19,7 @@
 package org.dependencytrack.model.validation;
 
 import org.dependencytrack.parser.spdx.expression.SpdxExpressionParser;
+import org.jspecify.annotations.Nullable;
 
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
@@ -26,7 +27,7 @@ import jakarta.validation.ConstraintValidatorContext;
 public class SpdxExpressionValidator implements ConstraintValidator<ValidSpdxExpression, String> {
 
     @Override
-    public boolean isValid(final String expressionString, final ConstraintValidatorContext validatorContext) {
+    public boolean isValid(@Nullable String expressionString, final ConstraintValidatorContext validatorContext) {
         if (expressionString == null) {
             // null-ness is expected to be validated using @NotNull
             return true;

@@ -20,4 +20,7 @@
 /**
  * Base package for SPDX parsers.
  */
+@NullMarked
 package org.dependencytrack.parser.spdx;
+
+import org.jspecify.annotations.NullMarked;

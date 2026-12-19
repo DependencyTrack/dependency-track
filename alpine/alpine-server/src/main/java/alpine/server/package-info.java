@@ -20,4 +20,7 @@
 /**
  * The base Alpine package.
  */
+@NullMarked
 package alpine.server;
+
+import org.jspecify.annotations.NullMarked;

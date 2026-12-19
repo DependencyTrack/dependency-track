@@ -18,6 +18,8 @@
  */
 package org.dependencytrack.persistence.jdbi;
 
+import alpine.model.auth.ApiKeyPrincipal;
+import alpine.model.auth.UserPrincipal;
 import org.jdbi.v3.core.statement.StatementContext;
 import org.jdbi.v3.sqlobject.customizer.SqlStatementCustomizer;
 import org.jdbi.v3.sqlobject.customizer.SqlStatementCustomizerFactory;
@@ -32,10 +34,9 @@ import java.lang.annotation.Target;
 import java.lang.reflect.Method;
 import java.sql.PreparedStatement;
 
-import static org.dependencytrack.persistence.jdbi.ApiRequestStatementCustomizer.PARAMETER_PROJECT_ACL_API_KEY_ID;
-import static org.dependencytrack.persistence.jdbi.ApiRequestStatementCustomizer.PARAMETER_PROJECT_ACL_USER_ID;
 import static org.dependencytrack.persistence.jdbi.ApiRequestStatementCustomizer.TEMPLATE_API_KEY_PROJECT_ACL_CONDITION;
 import static org.dependencytrack.persistence.jdbi.ApiRequestStatementCustomizer.TEMPLATE_USER_PROJECT_ACL_CONDITION;
+import static org.dependencytrack.persistence.jdbi.ApiRequestStatementCustomizer.UNRESTRICTED_PROJECT_ACL_CONDITION;
 import static org.dependencytrack.persistence.jdbi.JdbiAttributes.ATTRIBUTE_API_PROJECT_ACL_CONDITION;
 
 /**
@@ -94,7 +95,6 @@ public @interface DefineApiProjectAclCondition {
         }
 
         @Override
-        @SuppressWarnings("removal") // Binding#findForName is the only way to inspect bindings.
         public void beforeTemplating(final PreparedStatement stmt, final StatementContext ctx) {
             if (!(ctx.getAttribute(ATTRIBUTE_API_PROJECT_ACL_CONDITION) instanceof final String aclCondition)) {
                 // No condition was defined by ApiRequestStatementCustomizer; Nothing to do.
@@ -109,23 +109,18 @@ public @interface DefineApiProjectAclCondition {
                 throw new IllegalArgumentException("project id column must be different from default column name");
             }
 
-            if (ctx.getBinding()
-                    .findForName(PARAMETER_PROJECT_ACL_API_KEY_ID, ctx)
-                    .isPresent()) {
-                // The existing condition has defined an API key ID for the ACL check already,
-                // so it's not a trivial TRUE or FALSE. Re-use that binding by defining
-                // a new condition, using the chosen project table alias.
-                ctx.define(attributeName, TEMPLATE_API_KEY_PROJECT_ACL_CONDITION.formatted(projectIdColumn));
-            } else if (ctx.getBinding()
-                    .findForName(PARAMETER_PROJECT_ACL_USER_ID, ctx)
-                    .isPresent()) {
-                // The existing condition has defined a user ID for the ACL check already,
-                // so it's not a trivial TRUE or FALSE. Re-use that binding by defining
-                // a new condition, using the chosen project table alias.
-                ctx.define(attributeName, TEMPLATE_USER_PROJECT_ACL_CONDITION.formatted(projectIdColumn));
-            } else {
-                // Likely a trivial TRUE or FALSE; Just re-use it.
+            if (UNRESTRICTED_PROJECT_ACL_CONDITION.equals(aclCondition)) {
                 ctx.define(attributeName, aclCondition);
+                return;
+            }
+
+            // ApiRequestStatementCustomizer restricted access for the request's principal.
+            // Define the same condition, using the chosen project table alias.
+            switch (apiRequestConfig.apiRequest().getPrincipal()) {
+                case ApiKeyPrincipal _ ->
+                    ctx.define(attributeName, TEMPLATE_API_KEY_PROJECT_ACL_CONDITION.formatted(projectIdColumn));
+                case UserPrincipal _ ->
+                    ctx.define(attributeName, TEMPLATE_USER_PROJECT_ACL_CONDITION.formatted(projectIdColumn));
             }
         }
     }

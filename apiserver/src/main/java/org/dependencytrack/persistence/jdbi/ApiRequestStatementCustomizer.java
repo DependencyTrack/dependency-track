@@ -30,12 +30,13 @@ import org.dependencytrack.persistence.Ordering;
 import org.dependencytrack.persistence.jdbi.ApiRequestConfig.AlwaysByOrdering;
 import org.dependencytrack.persistence.jdbi.ApiRequestConfig.OrderingColumn;
 import org.jdbi.v3.core.qualifier.QualifiedType;
+import org.jdbi.v3.core.statement.Binding;
 import org.jdbi.v3.core.statement.StatementContext;
 import org.jdbi.v3.core.statement.StatementCustomizer;
 
 import javax.jdo.Query;
 import java.sql.PreparedStatement;
-import java.sql.SQLException;
+import java.util.List;
 import java.util.Map;
 
 import static org.dependencytrack.persistence.jdbi.JdbiAttributes.ATTRIBUTE_API_FILTER_PARAMETER;
@@ -65,6 +66,10 @@ import static org.dependencytrack.persistence.jdbi.JdbiAttributes.ATTRIBUTE_API_
  */
 class ApiRequestStatementCustomizer implements StatementCustomizer {
 
+    static final String UNRESTRICTED_PROJECT_ACL_CONDITION = "TRUE";
+    static final String PARAMETER_FILTER = "apiFilter";
+    static final String PARAMETER_PAGINATION_OFFSET = "paginationOffset";
+    static final String PARAMETER_PAGINATION_LIMIT = "paginationLimit";
     static final String PARAMETER_PROJECT_ACL_API_KEY_ID = "projectAclApiKeyId";
     static final String PARAMETER_PROJECT_ACL_USER_ID = "projectAclUserId";
     static final String TEMPLATE_API_KEY_PROJECT_ACL_CONDITION = /* language=SQL */ """
@@ -91,7 +96,7 @@ class ApiRequestStatementCustomizer implements StatementCustomizer {
         """;
 
     @Override
-    public void beforeTemplating(final PreparedStatement stmt, final StatementContext ctx) throws SQLException {
+    public void beforeTemplating(final PreparedStatement stmt, final StatementContext ctx) {
         final AlpineRequest apiRequest = ctx.getConfig(ApiRequestConfig.class).apiRequest();
         defineFilter(ctx, apiRequest);
         defineOrdering(ctx, apiRequest);
@@ -99,13 +104,42 @@ class ApiRequestStatementCustomizer implements StatementCustomizer {
         defineProjectAclCondition(ctx, apiRequest);
     }
 
+    @Override
+    public void beforeBinding(PreparedStatement stmt, StatementContext ctx) {
+        final AlpineRequest apiRequest = ctx.getConfig(ApiRequestConfig.class).apiRequest();
+        if (apiRequest == null) {
+            return;
+        }
+
+        final List<String> parameterNames = ctx.getParsedSql().getParameters().getParameterNames();
+        final Binding binding = ctx.getBinding();
+        if (parameterNames.contains(PARAMETER_FILTER)) {
+            binding.addNamed(PARAMETER_FILTER, apiRequest.getFilter());
+        }
+        if (parameterNames.contains(PARAMETER_PAGINATION_OFFSET)) {
+            binding.addNamed(
+                    PARAMETER_PAGINATION_OFFSET, apiRequest.getPagination().getOffset());
+        }
+        if (parameterNames.contains(PARAMETER_PAGINATION_LIMIT)) {
+            binding.addNamed(
+                    PARAMETER_PAGINATION_LIMIT, apiRequest.getPagination().getLimit());
+        }
+        if (parameterNames.contains(PARAMETER_PROJECT_ACL_USER_ID)
+                && apiRequest.getPrincipal() instanceof final UserPrincipal user) {
+            binding.addNamed(PARAMETER_PROJECT_ACL_USER_ID, user.id(), QualifiedType.of(Long.class));
+        }
+        if (parameterNames.contains(PARAMETER_PROJECT_ACL_API_KEY_ID)
+                && apiRequest.getPrincipal() instanceof final ApiKeyPrincipal apiKey) {
+            binding.addNamed(PARAMETER_PROJECT_ACL_API_KEY_ID, apiKey.id(), QualifiedType.of(Long.class));
+        }
+    }
+
     private void defineFilter(final StatementContext ctx, final AlpineRequest apiRequest) {
         if (apiRequest == null || apiRequest.getFilter() == null) {
             return;
         }
 
-        ctx.define(ATTRIBUTE_API_FILTER_PARAMETER, ":apiFilter");
-        ctx.getBinding().addNamed("apiFilter", apiRequest.getFilter());
+        ctx.define(ATTRIBUTE_API_FILTER_PARAMETER, ":" + PARAMETER_FILTER);
     }
 
     private void defineOrdering(final StatementContext ctx, final AlpineRequest apiRequest) {
@@ -167,11 +201,8 @@ class ApiRequestStatementCustomizer implements StatementCustomizer {
                 && apiRequest.getPagination().isPaginated()) {
             ctx.define(
                     ATTRIBUTE_API_OFFSET_LIMIT_CLAUSE,
-                    "OFFSET :paginationOffset FETCH NEXT :paginationLimit ROWS ONLY");
-            ctx.getBinding()
-                    .addNamed("paginationOffset", apiRequest.getPagination().getOffset());
-            ctx.getBinding()
-                    .addNamed("paginationLimit", apiRequest.getPagination().getLimit());
+                    "OFFSET :%s FETCH NEXT :%s ROWS ONLY"
+                            .formatted(PARAMETER_PAGINATION_OFFSET, PARAMETER_PAGINATION_LIMIT));
         }
     }
 
@@ -181,24 +212,22 @@ class ApiRequestStatementCustomizer implements StatementCustomizer {
                 || ProjectAccess.isUnrestricted()
                 || !apiRequest.isPortfolioAccessControlEnabled()
                 || principal.hasPermission(Permissions.Constants.PORTFOLIO_ACCESS_CONTROL_BYPASS)) {
-            ctx.define(ATTRIBUTE_API_PROJECT_ACL_CONDITION, "TRUE");
+            ctx.define(ATTRIBUTE_API_PROJECT_ACL_CONDITION, UNRESTRICTED_PROJECT_ACL_CONDITION);
             return;
         }
 
         final var config = ctx.getConfig(ApiRequestConfig.class);
 
         switch (principal) {
-            case UserPrincipal user -> {
+            case UserPrincipal _ -> {
                 ctx.define(
                         ATTRIBUTE_API_PROJECT_ACL_CONDITION,
                         TEMPLATE_USER_PROJECT_ACL_CONDITION.formatted(config.projectAclProjectIdColumn()));
-                ctx.getBinding().addNamed(PARAMETER_PROJECT_ACL_USER_ID, user.id(), QualifiedType.of(Long.class));
             }
-            case ApiKeyPrincipal apiKey -> {
+            case ApiKeyPrincipal _ -> {
                 ctx.define(
                         ATTRIBUTE_API_PROJECT_ACL_CONDITION,
                         TEMPLATE_API_KEY_PROJECT_ACL_CONDITION.formatted(config.projectAclProjectIdColumn()));
-                ctx.getBinding().addNamed(PARAMETER_PROJECT_ACL_API_KEY_ID, apiKey.id(), QualifiedType.of(Long.class));
             }
         }
     }

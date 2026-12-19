@@ -99,8 +99,9 @@ public class ConfigPropertyResource extends AbstractConfigPropertyResource {
             })
     @PermissionRequired({Permissions.Constants.SYSTEM_CONFIGURATION, Permissions.Constants.SYSTEM_CONFIGURATION_READ})
     public Response getConfigProperties() {
-        final List<ConfigPropertyRow> configProperties =
-                withJdbiHandle(handle -> handle.attach(ConfigPropertyDao.class).getProperties());
+        final List<ConfigPropertyRow> configProperties = withJdbiHandle(
+                getAlpineRequest(),
+                handle -> handle.attach(ConfigPropertyDao.class).getProperties());
         final List<ConfigPropertyResponse> response =
                 configProperties.stream().map(ConfigPropertyResponse::of).toList();
         return Response.ok(response).build();

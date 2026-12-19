@@ -86,7 +86,7 @@ final class VulnDbVulnAnalyzer implements VulnAnalyzer {
                 throw new InterruptedException("Interrupted before all cache lookups could complete");
             }
 
-            final Map<String, byte[]> cachedBytesByCpe = resultsCache.getMany(Set.copyOf(cpeBatch));
+            final Map<String, byte @Nullable []> cachedBytesByCpe = resultsCache.getMany(Set.copyOf(cpeBatch));
             LOGGER.debug("Found cached results for {}/{} CPEs", cachedBytesByCpe.size(), cpeBatch.size());
 
             for (final var entry : cachedBytesByCpe.entrySet()) {

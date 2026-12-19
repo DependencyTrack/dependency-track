@@ -26,7 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @param concurrencyKey Concurrency key of the workflow run.
  * @param <A>
  */
-public record WorkflowCallOptions<A extends @Nullable Object>(
+public record WorkflowCallOptions<A>(
         @Nullable String workflowInstanceId,
         @Nullable String taskQueueName,
         @Nullable A argument,

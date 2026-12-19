@@ -29,7 +29,7 @@ public final class Bindings {
     private Bindings() {}
 
     /// Extracts one column from rows, for binding as an array parameter, e.g. to `UNNEST`.
-    public static <T, V> List<@Nullable V> columnValues(List<T> rows, Function<T, @Nullable V> getter) {
+    public static <T, V extends @Nullable Object> List<V> columnValues(List<T> rows, Function<T, V> getter) {
         return rows.stream().map(getter).toList();
     }
 }

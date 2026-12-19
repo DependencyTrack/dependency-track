@@ -81,7 +81,7 @@ public final class MockConfigRegistry implements MutableConfigRegistry {
     }
 
     @Override
-    public Optional<@Nullable RuntimeConfig> getOptionalRuntimeConfig() {
+    public Optional<RuntimeConfig> getOptionalRuntimeConfig() {
         return Optional.ofNullable(runtimeConfig);
     }
 

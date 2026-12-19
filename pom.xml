@@ -758,6 +758,7 @@
                                 -Xep:UnusedMethod:ERROR
                                 -Xep:UnusedVariable:ERROR
                                 -XepOpt:BadImport:BadEnclosingTypes=org.cyclonedx.model.vulnerability.Vulnerability,org.cyclonedx.model.vulnerability.Vulnerability.Analysis,org.cyclonedx.model.vulnerability.Vulnerability.Rating,org.dependencytrack.proto.policy.v1.License,org.dependencytrack.proto.policy.v1.Vulnerability
+                                -XepOpt:NullAway:JSpecifyMode=true
                                 -XepOpt:NullAway:OnlyNullMarked=true
                                 -XepOpt:NullAway:TreatGeneratedAsUnannotated=true</arg>
                         </compilerArgs>

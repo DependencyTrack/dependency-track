@@ -30,8 +30,7 @@ import org.jspecify.annotations.Nullable;
 public final class MirrorKevDataSourceWorkflow implements Workflow<MirrorKevDataSourceArg, Void> {
 
     @Override
-    public @Nullable Void execute(
-            WorkflowContext<@Nullable MirrorKevDataSourceArg> ctx, @Nullable MirrorKevDataSourceArg arg)
+    public @Nullable Void execute(WorkflowContext<MirrorKevDataSourceArg> ctx, @Nullable MirrorKevDataSourceArg arg)
             throws Exception {
         if (arg == null || arg.getDataSourceName().isEmpty()) {
             throw new TerminalApplicationFailureException("No argument or data source name provided");

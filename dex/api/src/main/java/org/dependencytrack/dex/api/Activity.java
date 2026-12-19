@@ -20,7 +20,7 @@ package org.dependencytrack.dex.api;
 
 import org.jspecify.annotations.Nullable;
 
-public interface Activity<A extends @Nullable Object, R extends @Nullable Object> {
+public interface Activity<A, R> {
 
     /**
      * Execute the activity.

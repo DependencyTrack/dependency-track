@@ -44,14 +44,14 @@ import static java.util.Objects.requireNonNull;
 public final class PebbleNotificationTemplateRendererFactory {
 
     private final PebbleEngine pebbleEngine;
-    private final Map<String, Supplier<Object>> contextVariableSuppliers;
+    private final Map<String, Supplier<@Nullable Object>> contextVariableSuppliers;
 
-    public PebbleNotificationTemplateRendererFactory(Map<String, Supplier<Object>> contextVariableSuppliers) {
+    public PebbleNotificationTemplateRendererFactory(Map<String, Supplier<@Nullable Object>> contextVariableSuppliers) {
         this(contextVariableSuppliers, /* strictVariables */ false);
     }
 
     public PebbleNotificationTemplateRendererFactory(
-            Map<String, Supplier<Object>> contextVariableSuppliers, boolean strictVariables) {
+            Map<String, Supplier<@Nullable Object>> contextVariableSuppliers, boolean strictVariables) {
         this.pebbleEngine = new PebbleEngine.Builder()
                 .registerExtensionCustomizer(new DisallowExtensionCustomizerBuilder()
                         .disallowedTokenParserTags(List.of("include"))

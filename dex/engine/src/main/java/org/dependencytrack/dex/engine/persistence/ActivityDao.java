@@ -33,6 +33,7 @@ import org.dependencytrack.dex.engine.persistence.model.PolledActivityTask;
 import org.jdbi.v3.core.Handle;
 import org.jdbi.v3.core.statement.Query;
 import org.jdbi.v3.core.statement.Update;
+import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -194,7 +195,7 @@ public final class ActivityDao extends AbstractDao {
         final var activityNames = new String[commands.size()];
         final var queueNames = new String[commands.size()];
         final var priorities = new int[commands.size()];
-        final var arguments = new byte[commands.size()][];
+        final byte[] @Nullable [] arguments = new byte[commands.size()][];
         final var retryPolicies = new byte[commands.size()][];
 
         int i = 0;

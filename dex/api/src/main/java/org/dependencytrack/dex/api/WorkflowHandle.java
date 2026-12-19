@@ -19,9 +19,8 @@
 package org.dependencytrack.dex.api;
 
 import org.dependencytrack.dex.api.failure.ChildWorkflowFailureException;
-import org.jspecify.annotations.Nullable;
 
-public interface WorkflowHandle<A extends @Nullable Object, R extends @Nullable Object> {
+public interface WorkflowHandle<A, R> {
 
     /**
      * Call the workflow.
@@ -31,5 +30,5 @@ public interface WorkflowHandle<A extends @Nullable Object, R extends @Nullable 
      * @param options Options of the call.
      * @return An {@link Awaitable} wrapping the workflow's result.
      */
-    Awaitable<@Nullable R> call(WorkflowCallOptions<@Nullable A> options);
+    Awaitable<R> call(WorkflowCallOptions<A> options);
 }

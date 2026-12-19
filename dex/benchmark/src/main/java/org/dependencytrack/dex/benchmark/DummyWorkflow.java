@@ -30,7 +30,7 @@ public class DummyWorkflow implements Workflow<Void, Void> {
 
     @Override
     public @Nullable Void execute(
-            WorkflowContext<@Nullable Void> ctx,
+            WorkflowContext<Void> ctx,
             @Nullable Void argument) {
         final ActivityHandle<Void, Void> dummyActivity = ctx.activity(DummyActivity.class);
 

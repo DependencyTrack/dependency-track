@@ -49,6 +49,8 @@ import java.net.URL;
 import java.util.Arrays;
 import java.util.stream.Collectors;
 
+import static java.util.Objects.requireNonNull;
+
 @NullMarked
 abstract class AbstractConfigPropertyResource extends AbstractApiResource {
 
@@ -90,7 +92,8 @@ abstract class AbstractConfigPropertyResource extends AbstractApiResource {
                         LOGGER,
                         SecurityMarkers.SECURITY_AUDIT,
                         "Attribute \"" + propertyName + "\" was changed to value: " + propertyValue + " by user "
-                                + super.getPrincipal().getName());
+                                + requireNonNull(super.getPrincipal(), "principal must not be null")
+                                        .getName());
             }
             return String.valueOf(propertyValue);
         }
@@ -133,7 +136,8 @@ abstract class AbstractConfigPropertyResource extends AbstractApiResource {
                         LOGGER,
                         SecurityMarkers.SECURITY_AUDIT,
                         "Risk score \"" + propertyName + "\" changed to value: " + propertyValue + " by user "
-                                + super.getPrincipal().getName());
+                                + requireNonNull(super.getPrincipal(), "principal must not be null")
+                                        .getName());
             }
             return String.valueOf(propertyValue);
         }

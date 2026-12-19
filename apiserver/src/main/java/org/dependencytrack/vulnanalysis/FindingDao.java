@@ -122,7 +122,7 @@ final class FindingDao {
         final var componentIds = new long[commands.size()];
         final var projectIds = new long[commands.size()];
         final var analyzerIdentities = new String[commands.size()];
-        final var referenceUrls = new String[commands.size()];
+        final @Nullable String[] referenceUrls = new String[commands.size()];
 
         int i = 0;
         for (final CreateAttributionCommand command : commands) {

@@ -28,7 +28,7 @@ import static java.util.Objects.requireNonNull;
  * @param retryPolicy   Retry policy of the call.
  * @param <A>
  */
-public record ActivityCallOptions<A extends @Nullable Object>(
+public record ActivityCallOptions<A>(
         @Nullable String taskQueueName, @Nullable A argument, RetryPolicy retryPolicy) {
 
     public ActivityCallOptions {

@@ -49,8 +49,7 @@ public final class AnalyzeProjectWorkflow implements Workflow<AnalyzeProjectWork
 
     @Override
     public @Nullable Void execute(
-            WorkflowContext<@Nullable AnalyzeProjectWorkflowArg> ctx, @Nullable AnalyzeProjectWorkflowArg arg)
-            throws Exception {
+            WorkflowContext<AnalyzeProjectWorkflowArg> ctx, @Nullable AnalyzeProjectWorkflowArg arg) throws Exception {
         if (arg == null) {
             throw new TerminalApplicationFailureException("No argument provided");
         }

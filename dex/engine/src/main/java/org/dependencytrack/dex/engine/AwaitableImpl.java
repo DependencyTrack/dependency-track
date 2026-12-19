@@ -127,7 +127,7 @@ final class AwaitableImpl<T> implements Awaitable<T> {
         return true;
     }
 
-    void onComplete(final Consumer<T> callback) {
+    void onComplete(final Consumer<@Nullable T> callback) {
         this.completeCallback = callback;
     }
 }

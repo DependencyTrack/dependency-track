@@ -140,7 +140,7 @@ public final class VulnAnalysisWorkflow implements Workflow<VulnAnalysisWorkflow
         return awaitableByAnalyzerName;
     }
 
-    private Awaitable<@Nullable InvokeVulnAnalyzerRes> invokeAnalyzer(
+    private Awaitable<InvokeVulnAnalyzerRes> invokeAnalyzer(
             WorkflowContext<?> ctx, String projectUuid, String analyzerName, FileMetadata bomFileMetadata) {
         final var arg = InvokeVulnAnalyzerArg.newBuilder()
                 .setProjectUuid(projectUuid)

@@ -59,9 +59,9 @@ public final class ProcessScheduledNotificationsWorkflow
 
         ctx.logger().info("Processing {} due scheduled notification rules", arg.getRuleNamesCount());
 
-        final var awaitableByRuleName = new LinkedHashMap<String, Awaitable<@Nullable Void>>(arg.getRuleNamesCount());
+        final var awaitableByRuleName = new LinkedHashMap<String, Awaitable<Void>>(arg.getRuleNamesCount());
         for (final String ruleName : arg.getRuleNamesList()) {
-            final Awaitable<@Nullable Void> awaitable = ctx.activity(ProcessScheduledNotificationRuleActivity.class)
+            final Awaitable<Void> awaitable = ctx.activity(ProcessScheduledNotificationRuleActivity.class)
                     .call(new ActivityCallOptions<ProcessScheduledNotificationRuleArg>()
                             .withRetryPolicy(PROCESS_RULE_RETRY_POLICY)
                             .withArgument(ProcessScheduledNotificationRuleArg.newBuilder()

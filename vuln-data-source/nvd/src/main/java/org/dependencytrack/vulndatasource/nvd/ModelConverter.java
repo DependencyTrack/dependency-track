@@ -265,7 +265,9 @@ final class ModelConverter {
             if (versForCpeMatch != null
                     && versForCpeMatch.constraints().size() == 1
                     && versForCpeMatch.constraints().getFirst().comparator().equals(Comparator.EQUAL)) {
-                var versConstraint = versForCpeMatch.constraints().getFirst();
+                final String exactVersion = requireNonNull(
+                                versForCpeMatch.constraints().getFirst().version(), "version must not be null")
+                        .toString();
                 // When the only constraint is an exact version match, populate the version field
                 // instead of the range field. We do this despite vers supporting such cases, too,
                 // e.g. via "vers:generic/1.2.3", to be more explicit.
@@ -281,10 +283,10 @@ final class ModelConverter {
                 final boolean shouldAddVersion = affectsBuilder.getVersionsList().stream()
                         .filter(VulnerabilityAffectedVersions::hasVersion)
                         .map(VulnerabilityAffectedVersions::getVersion)
-                        .noneMatch(versConstraint.version().toString()::equals);
+                        .noneMatch(exactVersion::equals);
                 if (shouldAddVersion) {
-                    affectsBuilder.addVersions(VulnerabilityAffectedVersions.newBuilder()
-                            .setVersion(versConstraint.version().toString()));
+                    affectsBuilder.addVersions(
+                            VulnerabilityAffectedVersions.newBuilder().setVersion(exactVersion));
                 }
             } else if (versForCpeMatch != null) {
                 // Similar to how we do it for exact version matches, avoid duplicate ranges.

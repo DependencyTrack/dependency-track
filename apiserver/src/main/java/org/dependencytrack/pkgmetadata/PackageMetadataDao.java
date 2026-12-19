@@ -84,11 +84,11 @@ public final class PackageMetadataDao {
         }
 
         final var purls = new String[metadata.size()];
-        final var latestVersions = new String[metadata.size()];
-        final var latestVersionPublishedAts = new Timestamp[metadata.size()];
+        final @Nullable String[] latestVersions = new String[metadata.size()];
+        final @Nullable Timestamp[] latestVersionPublishedAts = new Timestamp[metadata.size()];
         final var resolvedAts = new Timestamp[metadata.size()];
-        final var resolvedFroms = new String[metadata.size()];
-        final var resolvedBys = new String[metadata.size()];
+        final @Nullable String[] resolvedFroms = new String[metadata.size()];
+        final @Nullable String[] resolvedBys = new String[metadata.size()];
 
         int i = 0;
         for (final PackageMetadata pm : metadata) {

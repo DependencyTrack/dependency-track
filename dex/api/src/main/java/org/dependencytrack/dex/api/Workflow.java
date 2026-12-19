@@ -20,7 +20,7 @@ package org.dependencytrack.dex.api;
 
 import org.jspecify.annotations.Nullable;
 
-public interface Workflow<A extends @Nullable Object, R extends @Nullable Object> {
+public interface Workflow<A, R> {
 
     /**
      * Execute the workflow.
@@ -35,5 +35,5 @@ public interface Workflow<A extends @Nullable Object, R extends @Nullable Object
      *                          <strong>Must not</strong> be caught.
      */
     @Nullable
-    R execute(WorkflowContext<@Nullable A> ctx, @Nullable A argument) throws Exception;
+    R execute(WorkflowContext<A> ctx, @Nullable A argument) throws Exception;
 }

@@ -86,7 +86,7 @@ final class PebbleNotificationTemplateRenderer implements NotificationTemplateRe
 
     @Override
     public @Nullable RenderedNotificationTemplate render(
-            Notification notification, @Nullable Map<String, @Nullable Object> additionalContext) {
+            Notification notification, @Nullable Map<String, Object> additionalContext) {
         requireNonNull(notification, "notification must not be null");
         if (template == null) {
             return null;

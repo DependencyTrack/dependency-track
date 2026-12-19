@@ -21,7 +21,7 @@ package org.dependencytrack.dex.api;
 import org.dependencytrack.dex.api.failure.ActivityFailureException;
 import org.jspecify.annotations.Nullable;
 
-public interface ActivityHandle<A extends @Nullable Object, R extends @Nullable Object> {
+public interface ActivityHandle<A, R> {
 
     /**
      * Call the activity.
@@ -31,19 +31,19 @@ public interface ActivityHandle<A extends @Nullable Object, R extends @Nullable 
      * @param options Options of the call.
      * @return An {@link Awaitable} wrapping the activity's result.
      */
-    Awaitable<@Nullable R> call(ActivityCallOptions<@Nullable A> options);
+    Awaitable<R> call(ActivityCallOptions<A> options);
 
     /**
      * @see #call(ActivityCallOptions)
      */
-    default Awaitable<@Nullable R> call(@Nullable A argument) {
+    default Awaitable<R> call(@Nullable A argument) {
         return call(new ActivityCallOptions<A>().withArgument(argument));
     }
 
     /**
      * @see #call(ActivityCallOptions)
      */
-    default Awaitable<@Nullable R> call() {
+    default Awaitable<R> call() {
         return call(new ActivityCallOptions<>());
     }
 }

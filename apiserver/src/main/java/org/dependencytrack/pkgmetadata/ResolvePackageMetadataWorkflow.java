@@ -59,8 +59,7 @@ public final class ResolvePackageMetadataWorkflow implements Workflow<ResolvePac
 
     @Override
     public @Nullable Void execute(
-            WorkflowContext<@Nullable ResolvePackageMetadataWorkflowArg> ctx,
-            @Nullable ResolvePackageMetadataWorkflowArg arg)
+            WorkflowContext<ResolvePackageMetadataWorkflowArg> ctx, @Nullable ResolvePackageMetadataWorkflowArg arg)
             throws Exception {
         ctx.logger().debug("Scheduling fetch of resolution candidates");
         final FetchPackageMetadataResolutionCandidatesRes fetchResult = ctx.activity(
@@ -94,7 +93,7 @@ public final class ResolvePackageMetadataWorkflow implements Workflow<ResolvePac
     }
 
     private static void resolve(
-            WorkflowContext<@Nullable ResolvePackageMetadataWorkflowArg> ctx,
+            WorkflowContext<ResolvePackageMetadataWorkflowArg> ctx,
             List<PackageMetadataResolutionCandidateGroup> candidateGroups) {
         final int totalPurls = candidateGroups.stream()
                 .mapToInt(PackageMetadataResolutionCandidateGroup::getPurlsCount)

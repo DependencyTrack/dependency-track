@@ -87,7 +87,7 @@ final class CheckmarxVulnAnalyzer implements VulnAnalyzer {
                 throw new InterruptedException("Interrupted before all cache lookups could complete");
             }
 
-            final Map<String, byte[]> cachedBytesByPurl = resultsCache.getMany(Set.copyOf(purlBatch));
+            final Map<String, byte @Nullable []> cachedBytesByPurl = resultsCache.getMany(Set.copyOf(purlBatch));
             LOGGER.debug("Found cached results for {}/{} PURLs", cachedBytesByPurl.size(), purlBatch.size());
 
             for (final var entry : cachedBytesByPurl.entrySet()) {

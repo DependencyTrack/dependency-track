@@ -33,7 +33,7 @@ import java.util.UUID;
  *
  * @param <A> Type of the workflow's argument.
  */
-public interface WorkflowContext<A extends @Nullable Object> {
+public interface WorkflowContext<A> {
 
     UUID runId();
 

@@ -28,7 +28,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param <T> Type of the result.
  */
-public interface Awaitable<T extends @Nullable Object> {
+public interface Awaitable<T> {
 
     /**
      * Await completion and retrieve the result.

@@ -67,7 +67,7 @@ public final class Buffer<T> implements Closeable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(Buffer.class);
 
-    private record BufferedItem<I>(I item, long addedAtNanos, CompletableFuture<@Nullable Void> future) {}
+    private record BufferedItem<I>(I item, long addedAtNanos, CompletableFuture<Void> future) {}
 
     private final String name;
     private final Consumer<List<T>> batchConsumer;

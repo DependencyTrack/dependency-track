@@ -34,7 +34,7 @@ import static java.util.Objects.requireNonNull;
 /// @since 5.0.0
 public final class DateColumnMapper implements ColumnMapper<Date> {
 
-    private @Nullable ColumnMapper<@Nullable Instant> instantColumnMapper;
+    private @Nullable ColumnMapper<Instant> instantColumnMapper;
 
     @Override
     public void init(ConfigRegistry registry) {

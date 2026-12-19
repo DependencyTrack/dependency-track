@@ -19,6 +19,7 @@
 package org.dependencytrack.pkgmetadata;
 
 import org.jdbi.v3.core.Handle;
+import org.jspecify.annotations.Nullable;
 
 import java.sql.Timestamp;
 import java.util.Collection;
@@ -67,14 +68,14 @@ public final class PackageArtifactMetadataDao {
 
         final var purls = new String[metadata.size()];
         final var packagePurls = new String[metadata.size()];
-        final var md5s = new String[metadata.size()];
-        final var sha1s = new String[metadata.size()];
-        final var sha256s = new String[metadata.size()];
-        final var sha512s = new String[metadata.size()];
-        final var publishedAts = new Timestamp[metadata.size()];
-        final var resolvedBys = new String[metadata.size()];
-        final var resolvedFroms = new String[metadata.size()];
-        final var resolvedAts = new Timestamp[metadata.size()];
+        final @Nullable String[] md5s = new String[metadata.size()];
+        final @Nullable String[] sha1s = new String[metadata.size()];
+        final @Nullable String[] sha256s = new String[metadata.size()];
+        final @Nullable String[] sha512s = new String[metadata.size()];
+        final @Nullable Timestamp[] publishedAts = new Timestamp[metadata.size()];
+        final @Nullable String[] resolvedBys = new String[metadata.size()];
+        final @Nullable String[] resolvedFroms = new String[metadata.size()];
+        final @Nullable Timestamp[] resolvedAts = new Timestamp[metadata.size()];
 
         int i = 0;
         for (final PackageArtifactMetadata pam : metadata) {

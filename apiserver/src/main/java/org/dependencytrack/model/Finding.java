@@ -183,6 +183,9 @@ public final class Finding implements Serializable {
                 if (alias.getVulnDbId() != null && !alias.getVulnDbId().isBlank()) {
                     map.put("vulnDbId", alias.getVulnDbId());
                 }
+                if (alias.getDrupalId() != null && !alias.getDrupalId().isBlank()) {
+                    map.put("drupalId", alias.getDrupalId());
+                }
                 uniqueAliases.add(map);
             }
         }

@@ -56,6 +56,7 @@ class TaskSchedulerInitializerTest {
         assertThat(tasks)
                 .extracting(RecurringTask::getName)
                 .containsExactlyInAnyOrder(
+                        "Composer Mirror",
                         "Defect Dojo Upload",
                         "EPSS Mirror",
                         "Expired Session Cleanup",

@@ -189,6 +189,9 @@
         <unitTestForkCount>1</unitTestForkCount>
         <!-- Log level to use for unit tests -->
         <unitTestLogLevel>WARN</unitTestLogLevel>
+        <!-- Locale of the unit test JVMs. Some tests compare localized text, such as
+             validation messages or month names, with its English version. -->
+        <unitTestLocaleArgLine>-Duser.language=en -Duser.country=US</unitTestLocaleArgLine>
         <!-- Extra JVM flags for unit tests -->
         <unitTestExtraArgLine/>
         <!-- Default SCM Properties -->
@@ -808,6 +811,7 @@
                             -Xmx512m
                             --add-opens java.base/java.util=ALL-UNNAMED
                             --add-opens java.base/java.lang=ALL-UNNAMED
+                            ${unitTestLocaleArgLine}
                             ${unitTestExtraArgLine}</argLine>
                         <reuseForks>true</reuseForks>
                         <forkCount>${unitTestForkCount}</forkCount>

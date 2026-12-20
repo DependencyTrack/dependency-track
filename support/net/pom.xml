@@ -57,6 +57,7 @@
                         -Xmx512m
                         --add-opens java.base/java.util=ALL-UNNAMED
                         --add-opens java.base/java.lang=ALL-UNNAMED
+                        ${unitTestLocaleArgLine}
                         -Djdk.net.hosts.file=${project.basedir}/src/test/resources/hosts</argLine>
                 </configuration>
             </plugin>

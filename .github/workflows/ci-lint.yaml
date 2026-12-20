@@ -27,6 +27,9 @@ on:
       - 'main'            # Main branch
       - 'feature-**'      # Feature branch
       - '[0-9]+.[0-9]+.x' # Release branches
+  merge_group:
+    branches:
+      - 'main'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
@@ -85,7 +88,7 @@ jobs:
 
   protobuf-breaking-changes:
     name: Protobuf Breaking Changes
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -111,27 +114,23 @@ jobs:
 
   lint-migrations:
     name: Lint Migrations
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    env:
-      BASE_REF: origin/${{ github.base_ref }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 2
           persist-credentials: false
-      - name: Fetch base ref
-        run: git fetch --no-tags origin "${GITHUB_BASE_REF}"
       - name: Lint changed migrations
-        run: make lint-migrations
+        run: make lint-migrations BASE_REF=HEAD^1
       - name: Lint changed dex migrations
-        run: make lint-dex-migration
+        run: make lint-dex-migration BASE_REF=HEAD^1
 
   openapi-breaking-changes:
     name: OpenAPI Breaking Changes
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

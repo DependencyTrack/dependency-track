@@ -33,6 +33,9 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+  merge_group:
+    branches:
+      - 'main'
   workflow_dispatch:
     inputs:
       app-version:

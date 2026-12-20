@@ -19,12 +19,16 @@ name: PR Template Check
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  merge_group:
+    branches:
+      - 'main'
 
 permissions: {}
 
 jobs:
   validate:
     name: Validate PR Template
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Validate PR body

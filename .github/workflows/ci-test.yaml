@@ -33,6 +33,9 @@ on:
     paths-ignore:
       - '**/*.md'
       - 'docs/**'
+  merge_group:
+    branches:
+      - 'main'
   workflow_dispatch:
 
 # The following concurrency group cancels in-progress jobs or runs on pull_request events only;
@@ -116,7 +119,7 @@ jobs:
       # PRs from forks do not get access to repository secrets.
       # https://securitylab.github.com/research/github-actions-preventing-pwn-requests/
       - name: Publish test coverage
-        if: ${{ github.event_name != 'pull_request' && github.repository_owner == 'DependencyTrack' }}
+        if: ${{ github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.repository_owner == 'DependencyTrack' }}
         uses: codacy/codacy-coverage-reporter-action@89d6c85cfafaec52c72b6c5e8b2878d33104c699 # tag=v1.3.0
         with:
           project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}

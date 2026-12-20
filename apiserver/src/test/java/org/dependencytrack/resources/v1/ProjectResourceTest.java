@@ -5297,6 +5297,128 @@ class ProjectResourceTest extends ResourceTest {
     }
 
     @Test
+    void patchProjectActiveOnlyShouldNotResetIsLatestTest() {
+        // https://github.com/DependencyTrack/dependency-track/issues/5279
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE);
+
+        final Project project = qm.createProject("ABC", null, "1.0", null, null, null, null, true, false);
+
+        final Response response = jersey.target(V1_PROJECT + "/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(HttpUrlConnectorProvider.SET_METHOD_WORKAROUND, true)
+                .method(HttpMethod.PATCH, Entity.json(/* language=JSON */ """
+                        {
+                          "active": false
+                        }
+                        """));
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
+                {
+                  "uuid": "${json-unit.any-string}",
+                  "name": "ABC",
+                  "version": "1.0",
+                  "tags": [],
+                  "inactiveSince": "${json-unit.any-number}",
+                  "isLatest": true,
+                  "active": false
+                }
+                """);
+
+        qm.getPersistenceManager().refresh(project);
+        assertThat(project.isLatest()).isTrue();
+        assertThat(project.isActive()).isFalse();
+    }
+
+    @Test
+    void patchProjectUnrelatedFieldShouldNotChangeActiveOrIsLatestTest() {
+        // https://github.com/DependencyTrack/dependency-track/issues/5279
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE);
+
+        final var inactiveSince = new Date();
+        final Project project = qm.createProject("ABC", null, "1.0", null, null, null, inactiveSince, true, false);
+
+        final Response response = jersey.target(V1_PROJECT + "/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(HttpUrlConnectorProvider.SET_METHOD_WORKAROUND, true)
+                .method(HttpMethod.PATCH, Entity.json(/* language=JSON */ """
+                        {
+                          "description": "Updated description"
+                        }
+                        """));
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThatJson(getPlainTextBody(response)).isEqualTo(/* language=JSON */ """
+                {
+                  "uuid": "${json-unit.any-string}",
+                  "name": "ABC",
+                  "version": "1.0",
+                  "description": "Updated description",
+                  "tags": [],
+                  "inactiveSince": "${json-unit.any-number}",
+                  "isLatest": true,
+                  "active": false
+                }
+                """);
+
+        qm.getPersistenceManager().refresh(project);
+        assertThat(project.getDescription()).isEqualTo("Updated description");
+        assertThat(project.isLatest()).isTrue();
+        assertThat(project.getInactiveSince()).hasSameTimeAs(inactiveSince);
+    }
+
+    @Test
+    void patchProjectIsLatestToFalseTest() {
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE);
+
+        final Project project = qm.createProject("ABC", null, "1.0", null, null, null, null, true, false);
+
+        final Response response = jersey.target(V1_PROJECT + "/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(HttpUrlConnectorProvider.SET_METHOD_WORKAROUND, true)
+                .method(HttpMethod.PATCH, Entity.json(/* language=JSON */ """
+                        {
+                          "isLatest": false
+                        }
+                        """));
+        assertThat(response.getStatus()).isEqualTo(200);
+
+        qm.getPersistenceManager().refresh(project);
+        assertThat(project.isLatest()).isFalse();
+        assertThat(project.isActive()).isTrue();
+    }
+
+    @Test
+    void patchProjectShouldIgnoreReadOnlyPropertiesTest() {
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE);
+
+        final Project project = qm.createProject("ABC", null, "1.0", null, null, null, null, true, false);
+
+        // Clients may send back the project as they received it, read-only properties included.
+        final Response response = jersey.target(V1_PROJECT + "/" + project.getUuid())
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(HttpUrlConnectorProvider.SET_METHOD_WORKAROUND, true)
+                .method(HttpMethod.PATCH, Entity.json(/* language=JSON */ """
+                        {
+                          "uuid": "%s",
+                          "name": "ABC",
+                          "version": "1.0",
+                          "description": "Updated description",
+                          "lastBomImport": 1700000000000,
+                          "isLatest": true,
+                          "active": true
+                        }
+                        """.formatted(project.getUuid())));
+        assertThat(response.getStatus()).isEqualTo(200);
+
+        qm.getPersistenceManager().refresh(project);
+        assertThat(project.getDescription()).isEqualTo("Updated description");
+        assertThat(project.getLastBomImport()).isNull();
+    }
+
+    @Test
     void updateActiveProjectToInactiveTest() {
         initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT_UPDATE);
 

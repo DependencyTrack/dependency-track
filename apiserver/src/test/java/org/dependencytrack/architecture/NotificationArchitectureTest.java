@@ -53,6 +53,8 @@ class NotificationArchitectureTest {
                 .areNotAssignableTo(org.dependencytrack.notification.api.NotificationFactory.class)
                 .and()
                 .areNotAssignableTo(org.dependencytrack.notification.api.TestNotificationFactory.class)
+                .and()
+                .areNotAssignableTo(Notification.Builder.class)
                 // Workaround for the fact that ArchUnit's callMethod() predicate
                 // does not yet inspect lambda code: https://github.com/TNG/ArchUnit/issues/981
                 .should()

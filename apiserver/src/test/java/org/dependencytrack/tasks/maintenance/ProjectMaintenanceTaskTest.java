@@ -45,7 +45,9 @@ import static org.dependencytrack.model.ConfigPropertyConstants.MAINTENANCE_PROJ
 import static org.dependencytrack.persistence.jdbi.ConfigPropertyTestUtil.createConfigProperty;
 import static org.dependencytrack.persistence.jdbi.ConfigPropertyTestUtil.createConfigPropertyWithDefaultValue;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
+import static org.dependencytrack.tasks.maintenance.ProjectMaintenanceTask.COMPONENT_BATCH_SIZE;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
@@ -148,6 +150,54 @@ class ProjectMaintenanceTaskTest extends PersistenceCapableTest {
         verify(dexEngine).createRun(any());
         final Long deletedProjectId =
                 withJdbiHandle(handle -> handle.attach(ProjectDao.class).getProjectId(expiredProject.getUuid()));
+        assertThat(deletedProjectId).isNull();
+    }
+
+    @Test
+    void shouldDeleteComponentsOfInactiveProjectsInBatches() {
+        createConfigProperty(MAINTENANCE_PROJECTS_RETENTION_TYPE, "AGE");
+        createConfigPropertyWithDefaultValue(MAINTENANCE_PROJECTS_RETENTION_DAYS);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        project.setInactiveSince(Date.from(Instant.now().minus(Duration.ofDays(40))));
+        qm.persist(project);
+
+        useJdbiHandle(handle -> handle.createUpdate(/* language=SQL */ """
+                        INSERT INTO "COMPONENT" ("NAME", "PROJECT_ID", "UUID")
+                        SELECT 'acme-lib-' || i
+                             , :projectId
+                             , GEN_RANDOM_UUID()
+                          FROM GENERATE_SERIES(1, :componentCount) AS i
+                        """)
+                .bind("projectId", project.getId())
+                .bind("componentCount", COMPONENT_BATCH_SIZE + 1)
+                .execute());
+
+        // Stands in for the query timeout, which a statement that deletes too many components exceeds.
+        useJdbiTransaction(handle -> handle.execute("""
+                CREATE FUNCTION test_reject_large_component_deletion() RETURNS TRIGGER LANGUAGE plpgsql AS $$
+                BEGIN
+                  IF (SELECT COUNT(*) FROM deleted_components) > %d THEN
+                    RAISE EXCEPTION 'too many components deleted in a single statement';
+                  END IF;
+                  RETURN NULL;
+                END;
+                $$;
+                CREATE TRIGGER test_reject_large_component_deletion AFTER DELETE ON "COMPONENT"
+                REFERENCING OLD TABLE AS deleted_components
+                FOR EACH STATEMENT EXECUTE FUNCTION test_reject_large_component_deletion();
+                """.formatted(COMPONENT_BATCH_SIZE)));
+        try {
+            final var task = new ProjectMaintenanceTask(dexEngine);
+            assertThatNoException().isThrownBy(task::run);
+        } finally {
+            useJdbiTransaction(
+                    handle -> handle.execute("DROP FUNCTION test_reject_large_component_deletion() CASCADE"));
+        }
+
+        final Long deletedProjectId =
+                withJdbiHandle(handle -> handle.attach(ProjectDao.class).getProjectId(project.getUuid()));
         assertThat(deletedProjectId).isNull();
     }
 

@@ -39,6 +39,7 @@ public final class ProjectMaintenanceTask extends AbstractBatchingMaintenanceTas
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ProjectMaintenanceTask.class);
     private static final int BATCH_SIZE = 25;
+    static final int COMPONENT_BATCH_SIZE = 1000;
     private static final int MAX_ITERATIONS = 1000;
 
     private final DexEngine dexEngine;
@@ -50,6 +51,15 @@ public final class ProjectMaintenanceTask extends AbstractBatchingMaintenanceTas
 
     @Override
     public void run() {
+        try {
+            deleteProjects();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            LOGGER.warn("Interrupted before all projects could be deleted");
+        }
+    }
+
+    private void deleteProjects() throws InterruptedException {
         final Optional<String> retentionType = withJdbiHandle(handle -> handle.attach(ConfigPropertyDao.class)
                 .getOptionalValue(MAINTENANCE_PROJECTS_RETENTION_TYPE, String.class));
 
@@ -65,7 +75,8 @@ public final class ProjectMaintenanceTask extends AbstractBatchingMaintenanceTas
             final int deleted = runBatched(
                     BATCH_SIZE,
                     handle -> handle.attach(ProjectDao.class)
-                            .deleteInactiveProjectsWithOriginalBomFiles(retentionCutOff, BATCH_SIZE),
+                            .deleteInactiveProjectsWithOriginalBomFiles(
+                                    retentionCutOff, BATCH_SIZE, COMPONENT_BATCH_SIZE),
                     result -> result.deletedProjects().size(),
                     result -> {
                         logDeletedProjects(result.deletedProjects());
@@ -85,7 +96,8 @@ public final class ProjectMaintenanceTask extends AbstractBatchingMaintenanceTas
         final int deleted = runBatched(
                 BATCH_SIZE,
                 handle -> handle.attach(ProjectDao.class)
-                        .deleteExcessProjectVersionsWithOriginalBomFiles(versionCountThreshold, BATCH_SIZE),
+                        .deleteExcessProjectVersionsWithOriginalBomFiles(
+                                versionCountThreshold, BATCH_SIZE, COMPONENT_BATCH_SIZE),
                 result -> result.deletedProjects().size(),
                 result -> {
                     logDeletedProjects(result.deletedProjects());

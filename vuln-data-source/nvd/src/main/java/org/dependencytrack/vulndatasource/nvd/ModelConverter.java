@@ -21,6 +21,7 @@ package org.dependencytrack.vulndatasource.nvd;
 import com.google.protobuf.util.Timestamps;
 import io.github.jeremylong.openvulnerability.client.nvd.Config;
 import io.github.jeremylong.openvulnerability.client.nvd.CpeMatch;
+import io.github.jeremylong.openvulnerability.client.nvd.CveItem;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV2;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV2Data;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV3;
@@ -115,7 +116,9 @@ final class ModelConverter {
                 .map(Timestamps::fromSeconds)
                 .ifPresent(vulnBuilder::setUpdated);
 
-        final List<CpeMatch> cpeMatches = extractCpeMatches(cveItem.getId(), cveItem.getConfigurations());
+        final List<CpeMatch> cpeMatches = hasConfigurations(cveItem)
+                ? extractCpeMatches(cveItem.getId(), cveItem.getConfigurations())
+                : CnaCpeMatchExtractor.extract(cveItem);
         final Map.Entry<List<Component>, List<VulnerabilityAffects>> componentsVulnAffectsPair =
                 processCpeMatches(cveItem.getId(), cpeMatches);
         final List<Component> components = componentsVulnAffectsPair.getKey();
@@ -126,6 +129,11 @@ final class ModelConverter {
                 .addVulnerabilities(vulnBuilder.addAllAffects(vulnAffects).build())
                 .addAllExternalReferences(parseReferences(cveItem.getReferences()))
                 .build();
+    }
+
+    private static boolean hasConfigurations(CveItem cveItem) {
+        final List<Config> configurations = cveItem.getConfigurations();
+        return configurations != null && !configurations.isEmpty();
     }
 
     private static List<CpeMatch> extractCpeMatches(String cveId, @Nullable List<Config> cveConfigs) {

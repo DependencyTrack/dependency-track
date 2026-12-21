@@ -18,6 +18,8 @@
  */
 package org.dependencytrack.vulndatasource.nvd;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
@@ -25,6 +27,7 @@ import com.google.protobuf.util.JsonFormat;
 import net.javacrumbs.jsonunit.core.Option;
 import org.cyclonedx.proto.v1_7.Bom;
 import org.cyclonedx.proto.v1_7.Component;
+import org.cyclonedx.proto.v1_7.VulnerabilityAffectedVersions;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -36,6 +39,11 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ModelConverterTest {
+
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(JsonParser.Feature.AUTO_CLOSE_SOURCE, true)
+            .configure(JsonReadFeature.ALLOW_TRAILING_COMMA.mappedFeature(), true)
+            .registerModule(new JavaTimeModule());
 
     @Test
     public void testVulnerabilityConversion() throws IOException {
@@ -678,5 +686,199 @@ class ModelConverterTest {
                         "cpe:2.3:o:fortinet:fortios:*:*:*:*:*:*:*:*",
                         "cpe:2.3:o:fortinet:fortipam:*:*:*:*:*:*:*:*",
                         "cpe:2.3:o:fortinet:fortipam:1.2.0:*:*:*:*:*:*:*");
+    }
+
+    @Test
+    void shouldUseCnaAffectedDataWhenConfigurationsAreAbsent() throws Exception {
+        final byte[] cveBytes = Files.readAllBytes(Path.of(getClass()
+                .getClassLoader()
+                .getResource("CVE-2026-103645-cna-affected-fallback.json")
+                .toURI()));
+        final NvdCveRecord cveRecord = objectMapper.readValue(cveBytes, NvdCveRecord.class);
+
+        final Bom bov = ModelConverter.convert(cveRecord);
+
+        assertThatJson(JsonFormat.printer().print(bov))
+                .when(Option.IGNORING_ARRAY_ORDER)
+                .isEqualTo(/* language=JSON */ """
+                        {
+                          "components": [
+                            {
+                              "bomRef": "17e81032-dac8-363b-a928-86d341d88042",
+                              "cpe": "cpe:2.3:a:qt:qt:*:*:*:*:*:*:*:*",
+                              "name": "qt",
+                              "publisher": "qt",
+                              "type": "CLASSIFICATION_APPLICATION"
+                            },
+                            {
+                              "bomRef": "590973c9-ed74-3fc9-b59e-a25a205e12d4",
+                              "cpe": "cpe:2.3:a:qt:qtbase:*:*:*:*:*:*:*:*",
+                              "name": "qtbase",
+                              "publisher": "qt",
+                              "type": "CLASSIFICATION_APPLICATION"
+                            },
+                            {
+                              "bomRef": "95e35b97-f08e-34b2-a160-2caf6949c4e7",
+                              "cpe": "cpe:2.3:a:qt:qt5compat:*:*:*:*:*:*:*:*",
+                              "name": "qt5compat",
+                              "publisher": "qt",
+                              "type": "CLASSIFICATION_APPLICATION"
+                            }
+                          ],
+                          "externalReferences": [
+                            {
+                              "url": "https://codereview.qt-project.org/c/qt/qt5compat/+/762795"
+                            },
+                            {
+                              "url": "https://www.qt.io/security-advisories?search\\u003dCVE-2026-103645"
+                            }
+                          ],
+                          "vulnerabilities": [
+                            {
+                              "affects": [
+                                {
+                                  "ref": "17e81032-dac8-363b-a928-86d341d88042",
+                                  "versions": [
+                                    {
+                                      "range": "vers:generic/>=5.0.0|<6.8.9"
+                                    },
+                                    {
+                                      "range": "vers:generic/>=6.9.0|<6.11.3"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "ref": "590973c9-ed74-3fc9-b59e-a25a205e12d4",
+                                  "versions": [
+                                    {
+                                      "range": "vers:generic/>=5.0.0|<6.8.9"
+                                    },
+                                    {
+                                      "range": "vers:generic/>=6.9.0|<6.11.3"
+                                    }
+                                  ]
+                                },
+                                {
+                                  "ref": "95e35b97-f08e-34b2-a160-2caf6949c4e7",
+                                  "versions": [
+                                    {
+                                      "range": "vers:generic/>=5.0.0|<6.8.9"
+                                    },
+                                    {
+                                      "range": "vers:generic/>=6.9.0|<6.11.3"
+                                    }
+                                  ]
+                                }
+                              ],
+                              "cwes": [
+                                190,
+                                835
+                              ],
+                              "description": "An integer overflow vulnerability in the Qt QTextCodec fromUnicode() and toUnicode() functionality of the Qt 5 Core Compatibility APIs module (Qt 6) and the Qt Core module (Qt 5). Only builds where Qt is compiled with ICU support are affected.",
+                              "id": "CVE-2026-103645",
+                              "published": "2026-11-13T10:17:24Z",
+                              "ratings": [
+                                {
+                                  "method": "SCORE_METHOD_CVSSV4",
+                                  "score": 1.1,
+                                  "severity": "SEVERITY_LOW",
+                                  "source": {
+                                    "name": "NVD"
+                                  },
+                                  "vector": "CVSS:4.0/AV:L/AC:L/AT:N/PR:N/UI:P/VC:N/VI:N/VA:L/SC:N/SI:N/SA:N/E:U/CR:X/IR:X/AR:X/MAV:X/MAC:X/MAT:X/MPR:X/MUI:X/MVC:X/MVI:X/MVA:X/MSC:X/MSI:X/MSA:X/S:X/AU:X/R:U/V:X/RE:X/U:Clear"
+                                }
+                              ],
+                              "source": {
+                                "name": "NVD"
+                              },
+                              "updated": "2026-12-08T17:18:50Z"
+                            }
+                          ]
+                        }
+                        """);
+    }
+
+    @Test
+    void shouldIgnoreCnaAffectedDataWhenConfigurationsArePresent() throws Exception {
+        final byte[] cveBytes = Files.readAllBytes(Path.of(getClass()
+                .getClassLoader()
+                .getResource("CVE-2026-46054-configurations-take-precedence.json")
+                .toURI()));
+        final NvdCveRecord cveRecord = objectMapper.readValue(cveBytes, NvdCveRecord.class);
+
+        final Bom bov = ModelConverter.convert(cveRecord);
+
+        assertThat(bov.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*");
+        assertThat(bov.getVulnerabilities(0).getAffectsList()).hasSize(1);
+        assertThat(bov.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/>=4.19|<7.0.4");
+    }
+
+    @Test
+    void shouldSkipCnaCpesWithConcreteVersion() throws Exception {
+        final byte[] cveBytes = Files.readAllBytes(Path.of(getClass()
+                .getClassLoader()
+                .getResource("CVE-2026-80185-cna-versioned-cpes-skipped.json")
+                .toURI()));
+        final NvdCveRecord cveRecord = objectMapper.readValue(cveBytes, NvdCveRecord.class);
+
+        final Bom bov = ModelConverter.convert(cveRecord);
+
+        assertThat(bov.getComponentsList()).isEmpty();
+        assertThat(bov.getVulnerabilities(0).getAffectsList()).isEmpty();
+    }
+
+    @Test
+    void shouldIgnoreAdpAffectedData() throws Exception {
+        final NvdCveRecord cveRecord = objectMapper.readValue(/* language=JSON */ """
+                        {
+                          "cve": {
+                            "id": "CVE-2026-99999",
+                            "sourceIdentifier": "secure@example.com",
+                            "published": "2026-01-01T00:00:00.000",
+                            "lastModified": "2026-01-01T00:00:00.000",
+                            "descriptions": [{"lang": "en", "value": "Test vulnerability"}],
+                            "affected": [
+                              {
+                                "source": "secure@example.com",
+                                "affectedData": [
+                                  {
+                                    "defaultStatus": "unaffected",
+                                    "cpes": ["cpe:2.3:a:example:app:*:*:*:*:*:*:*:*"],
+                                    "versions": [
+                                      {"version": "1.0", "lessThan": "2.0", "status": "affected"}
+                                    ]
+                                  }
+                                ]
+                              },
+                              {
+                                "source": "134c704f-9b21-4f2e-91b3-4a467353bcc0",
+                                "affectedData": [
+                                  {
+                                    "defaultStatus": "unaffected",
+                                    "cpes": ["cpe:2.3:a:adp:other:*:*:*:*:*:*:*:*"],
+                                    "versions": [
+                                      {"version": "3.0", "lessThan": "4.0", "status": "affected"}
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                        """, NvdCveRecord.class);
+
+        final Bom bov = ModelConverter.convert(cveRecord);
+
+        assertThat(bov.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:app:*:*:*:*:*:*:*:*");
+        assertThat(bov.getVulnerabilities(0).getAffectsList()).hasSize(1);
+        assertThat(bov.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/>=1.0|<2.0");
     }
 }

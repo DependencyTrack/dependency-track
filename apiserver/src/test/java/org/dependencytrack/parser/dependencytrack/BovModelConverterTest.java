@@ -620,6 +620,37 @@ class BovModelConverterTest {
                             });
         }
 
+        @Test
+        void shouldSkipPurlWhenComponentFieldExceedsColumnLength() {
+            final String oversizedName = "a".repeat(256);
+            final Bom bov = createBovWithPurlAndVersionRange(
+                    "pkg:rpm/openeuler/%s?distro=openeuler-22.03".formatted(oversizedName), "vers:rpm/<1.0.0");
+            final List<VulnerableSoftware> vsList = BovModelConverter.extractVulnerableSoftware(bov);
+
+            assertThat(vsList).isEmpty();
+        }
+
+        @Test
+        void shouldSkipPurlWhenCanonicalPurlExceedsColumnLength() {
+            final String longQualifier = "q=" + "a".repeat(1025);
+            final Bom bov =
+                    createBovWithPurlAndVersionRange("pkg:npm/test-pkg?%s".formatted(longQualifier), "vers:npm/<1.0.0");
+            final List<VulnerableSoftware> vsList = BovModelConverter.extractVulnerableSoftware(bov);
+
+            assertThat(vsList).isEmpty();
+        }
+
+        @Test
+        void shouldKeepPurlWhenNameIsAtColumnLengthLimit() {
+            final String maxName = "a".repeat(255);
+            final Bom bov = createBovWithPurlAndVersionRange(
+                    "pkg:rpm/openeuler/%s?distro=openeuler-22.03".formatted(maxName), "vers:rpm/<1.0.0");
+            final List<VulnerableSoftware> vsList = BovModelConverter.extractVulnerableSoftware(bov);
+
+            assertThat(vsList)
+                    .satisfiesExactly(vs -> assertThat(vs.getPurlName()).isEqualTo(maxName));
+        }
+
         private static Bom createBovWithVersionRange(String versionRange) {
             return createBovWithPurlAndVersionRange("pkg:npm/test-package@1.0.0", versionRange);
         }

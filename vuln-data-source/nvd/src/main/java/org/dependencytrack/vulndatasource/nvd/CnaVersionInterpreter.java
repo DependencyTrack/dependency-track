@@ -18,7 +18,8 @@
  */
 package org.dependencytrack.vulndatasource.nvd;
 
-import io.github.nscuro.versatile.VersionFactory;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Bound;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Interval;
 import org.jspecify.annotations.Nullable;
 
 import java.math.BigInteger;
@@ -26,21 +27,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
-import static java.util.Objects.requireNonNull;
-
 /// Computes affected version intervals from CNA version statements (CVE JSON 5).
 final class CnaVersionInterpreter {
-
-    /// Version interval, unbounded where a bound is null.
-    record Interval(@Nullable Bound lower, @Nullable Bound upper) {}
-
-    /// Interval bound; an exact version has equal, inclusive lower and upper bounds.
-    record Bound(String version, boolean inclusive) {
-
-        Bound {
-            requireNonNull(version, "version must not be null");
-        }
-    }
 
     private record Segment(Interval interval, boolean affected) {}
 
@@ -74,7 +62,7 @@ final class CnaVersionInterpreter {
         // Subtract before adding so an explicit affected range wins on overlap.
         for (final Segment segment : segments) {
             if (!segment.affected()) {
-                affected = subtract(affected, segment.interval());
+                affected = VersionIntervals.subtract(affected, segment.interval());
             }
         }
         final var combined = new ArrayList<Interval>(affected);
@@ -84,7 +72,7 @@ final class CnaVersionInterpreter {
             }
         }
 
-        return union(combined);
+        return VersionIntervals.union(combined);
     }
 
     private static boolean isInterpretable(CnaAffected.Version entry) {
@@ -156,7 +144,7 @@ final class CnaVersionInterpreter {
     private static List<Segment> splitAtChanges(
             Interval fullRange, boolean initialAffected, List<CnaAffected.Change> changes) {
         final var sortedChanges = new ArrayList<CnaAffected.Change>(changes);
-        sortedChanges.sort((a, b) -> compareVersions(a.at(), b.at()));
+        sortedChanges.sort((a, b) -> VersionIntervals.compareVersions(a.at(), b.at()));
 
         final var segments = new ArrayList<Segment>(sortedChanges.size() + 1);
         Bound currentLower = fullRange.lower();
@@ -164,16 +152,16 @@ final class CnaVersionInterpreter {
 
         for (final CnaAffected.Change change : sortedChanges) {
             final var changeUpper = new Bound(change.at(), false);
-            final Interval piece = intersect(new Interval(currentLower, changeUpper), fullRange);
-            if (!isEmpty(piece)) {
+            final Interval piece = VersionIntervals.intersect(new Interval(currentLower, changeUpper), fullRange);
+            if (!VersionIntervals.isEmpty(piece)) {
                 segments.add(new Segment(piece, currentAffected));
             }
             currentLower = new Bound(change.at(), true);
             currentAffected = "affected".equals(change.status());
         }
 
-        final Interval tail = intersect(new Interval(currentLower, fullRange.upper()), fullRange);
-        if (!isEmpty(tail)) {
+        final Interval tail = VersionIntervals.intersect(new Interval(currentLower, fullRange.upper()), fullRange);
+        if (!VersionIntervals.isEmpty(tail)) {
             segments.add(new Segment(tail, currentAffected));
         }
         return segments;
@@ -205,158 +193,7 @@ final class CnaVersionInterpreter {
         return head + new BigInteger(lastComponent(prefix)).add(BigInteger.ONE);
     }
 
-    private static List<Interval> subtract(List<Interval> intervals, Interval cut) {
-        if (intervals.isEmpty() || isEmpty(cut)) {
-            return intervals;
-        }
-
-        final var result = new ArrayList<Interval>(intervals.size());
-        for (final Interval interval : intervals) {
-            subtractFrom(interval, cut, result);
-        }
-        return result;
-    }
-
-    private static void subtractFrom(Interval interval, Interval cut, List<Interval> out) {
-        if (areDisjoint(interval, cut)) {
-            out.add(interval);
-            return;
-        }
-
-        if (cut.lower() != null) {
-            final var left = new Interval(
-                    interval.lower(),
-                    new Bound(cut.lower().version(), !cut.lower().inclusive()));
-            if (!isEmpty(left)) {
-                out.add(left);
-            }
-        }
-
-        if (cut.upper() != null) {
-            final var right =
-                    new Interval(new Bound(cut.upper().version(), !cut.upper().inclusive()), interval.upper());
-            if (!isEmpty(right)) {
-                out.add(right);
-            }
-        }
-    }
-
-    private static List<Interval> union(List<Interval> intervals) {
-        final var nonEmpty = new ArrayList<Interval>(intervals.size());
-        for (final Interval interval : intervals) {
-            if (!isEmpty(interval)) {
-                nonEmpty.add(interval);
-            }
-        }
-        if (nonEmpty.isEmpty()) {
-            return List.of();
-        }
-
-        nonEmpty.sort((a, b) -> {
-            final int cmp = compareLowerBounds(a.lower(), b.lower());
-            return cmp != 0 ? cmp : compareUpperBounds(a.upper(), b.upper());
-        });
-
-        final var merged = new ArrayList<Interval>(nonEmpty.size());
-        Interval current = nonEmpty.getFirst();
-        for (int i = 1; i < nonEmpty.size(); i++) {
-            final Interval next = nonEmpty.get(i);
-            if (canMerge(current, next)) {
-                final Bound upper =
-                        compareUpperBounds(current.upper(), next.upper()) >= 0 ? current.upper() : next.upper();
-                current = new Interval(current.lower(), upper);
-            } else {
-                merged.add(current);
-                current = next;
-            }
-        }
-        merged.add(current);
-        return List.copyOf(merged);
-    }
-
-    private static Interval intersect(Interval a, Interval b) {
-        final Bound lower = compareLowerBounds(a.lower(), b.lower()) >= 0 ? a.lower() : b.lower();
-        final Bound upper = compareUpperBounds(a.upper(), b.upper()) <= 0 ? a.upper() : b.upper();
-        return new Interval(lower, upper);
-    }
-
-    private static boolean areDisjoint(Interval a, Interval b) {
-        return isStrictlyBefore(a.upper(), b.lower()) || isStrictlyBefore(b.upper(), a.lower());
-    }
-
-    private static boolean isStrictlyBefore(@Nullable Bound upper, @Nullable Bound lower) {
-        if (upper == null || lower == null) {
-            return false;
-        }
-        final int cmp = compareVersions(upper.version(), lower.version());
-        if (cmp != 0) {
-            return cmp < 0;
-        }
-        return !(upper.inclusive() && lower.inclusive());
-    }
-
-    private static boolean canMerge(Interval current, Interval next) {
-        if (current.upper() == null || next.lower() == null) {
-            return true;
-        }
-        final int cmp = compareVersions(current.upper().version(), next.lower().version());
-        if (cmp != 0) {
-            return cmp > 0;
-        }
-        return current.upper().inclusive() || next.lower().inclusive();
-    }
-
-    private static boolean isEmpty(Interval interval) {
-        if (interval.lower() == null || interval.upper() == null) {
-            return false;
-        }
-        final int cmp =
-                compareVersions(interval.lower().version(), interval.upper().version());
-        if (cmp != 0) {
-            return cmp > 0;
-        }
-        return !(interval.lower().inclusive() && interval.upper().inclusive());
-    }
-
-    private static int compareLowerBounds(@Nullable Bound a, @Nullable Bound b) {
-        if (a == null && b == null) {
-            return 0;
-        }
-        if (a == null) {
-            return -1;
-        }
-        if (b == null) {
-            return 1;
-        }
-        final int cmp = compareVersions(a.version(), b.version());
-        if (cmp != 0) {
-            return cmp;
-        }
-        return Boolean.compare(b.inclusive(), a.inclusive());
-    }
-
-    private static int compareUpperBounds(@Nullable Bound a, @Nullable Bound b) {
-        if (a == null && b == null) {
-            return 0;
-        }
-        if (a == null) {
-            return 1;
-        }
-        if (b == null) {
-            return -1;
-        }
-        final int cmp = compareVersions(a.version(), b.version());
-        if (cmp != 0) {
-            return cmp;
-        }
-        return Boolean.compare(a.inclusive(), b.inclusive());
-    }
-
     private static boolean isVersion(@Nullable String value) {
         return value != null && VERSION_PATTERN.matcher(value).matches();
-    }
-
-    private static int compareVersions(String a, String b) {
-        return VersionFactory.forScheme("generic", a).compareTo(VersionFactory.forScheme("generic", b));
     }
 }

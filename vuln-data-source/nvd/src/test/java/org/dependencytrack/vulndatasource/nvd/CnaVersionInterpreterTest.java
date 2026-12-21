@@ -18,8 +18,8 @@
  */
 package org.dependencytrack.vulndatasource.nvd;
 
-import org.dependencytrack.vulndatasource.nvd.CnaVersionInterpreter.Bound;
-import org.dependencytrack.vulndatasource.nvd.CnaVersionInterpreter.Interval;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Bound;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Interval;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;

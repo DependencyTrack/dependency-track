@@ -19,8 +19,8 @@
 package org.dependencytrack.vulndatasource.nvd;
 
 import io.github.jeremylong.openvulnerability.client.nvd.CpeMatch;
-import org.dependencytrack.vulndatasource.nvd.CnaVersionInterpreter.Bound;
-import org.dependencytrack.vulndatasource.nvd.CnaVersionInterpreter.Interval;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Bound;
+import org.dependencytrack.vulndatasource.nvd.VersionIntervals.Interval;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

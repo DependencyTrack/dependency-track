@@ -58,6 +58,14 @@ build-image: build
 		apiserver
 .PHONY: build-image
 
+build-bundle-image: build
+	docker build \
+		-t ghcr.io/dependencytrack/bundle:local \
+		-f support/bundle/src/main/docker/Dockerfile \
+		--build-context bundle=support/bundle/src/main/docker \
+		apiserver
+.PHONY: build-bundle-image
+
 build-v4-migrator-image: build
 	docker build \
 		-t ghcr.io/dependencytrack/v4-migrator:local \
@@ -219,7 +227,7 @@ apiserver-dev-remove-containers:
 	fi
 .PHONY: apiserver-dev-remove-containers
 
-test-e2e: build-image
+test-e2e: build-image build-bundle-image
 	$(MVND) $(MVN_FLAGS) $(MVN_NO_BUILDCACHE) -pl e2e -am -DskipE2E=false verify
 .PHONY: test-e2e
 

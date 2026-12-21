@@ -140,7 +140,8 @@ jobs:
   build-container:
     name: Build Container (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # The bundle image compiles PostgreSQL, which is slow for arm64 under QEMU.
+    timeout-minutes: ${{ matrix.timeout-minutes || 10 }}
     permissions:
       artifact-metadata: write # Required to create the artifact storage record.
       attestations: write # Required to generate SLSA build provenance.
@@ -154,12 +155,21 @@ jobs:
         include:
           - name: apiserver
             context: apiserver
+            file: apiserver/src/main/docker/Dockerfile
             artifact: container-context
             prepare-cmd: ":" # no-op
           - name: v4-migrator
             context: support/v4-migrator
+            file: support/v4-migrator/src/main/docker/Dockerfile
             artifact: v4-migrator-jar
             prepare-cmd: ":" # no-op
+          - name: bundle
+            context: apiserver
+            file: support/bundle/src/main/docker/Dockerfile
+            build-contexts: bundle=support/bundle/src/main/docker
+            artifact: container-context
+            prepare-cmd: ":" # no-op
+            timeout-minutes: 45
     steps:
       - name: Checkout Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag=v7.0.1
@@ -231,10 +241,12 @@ jobs:
           build-args: |-
             APP_VERSION=${{ inputs.app-version }}
             COMMIT_SHA=${{ github.sha }}
+            FRONTEND_IMAGE=ghcr.io/dependencytrack/frontend:${{ inputs.app-version }}
           platforms: linux/amd64,linux/arm64
           push: ${{ inputs.publish-container }}
           context: ./${{ matrix.context }}
-          file: ./${{ matrix.context }}/src/main/docker/Dockerfile
+          file: ./${{ matrix.file }}
+          build-contexts: ${{ matrix.build-contexts }}
 
       - name: Generate SLSA Build Provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # tag=v4.2.2

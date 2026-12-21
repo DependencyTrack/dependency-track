@@ -26,7 +26,9 @@ import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
 import com.google.protobuf.util.Timestamps;
 import org.cyclonedx.proto.v1_7.Bom;
+import org.cyclonedx.proto.v1_7.Component;
 import org.cyclonedx.proto.v1_7.Vulnerability;
+import org.cyclonedx.proto.v1_7.VulnerabilityAffectedVersions;
 import org.dependencytrack.plugin.testing.MockKeyValueStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -183,6 +185,15 @@ class NvdVulnDataSourceTest {
         final Bom bov = dataSource.next();
         assertThat(bov.getVulnerabilitiesCount()).isEqualTo(1);
         assertThat(bov.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-46054");
+        assertThat(bov.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*");
+        assertThat(bov.getVulnerabilities(0).getAffectsList()).hasSize(1);
+        assertThat(bov.getVulnerabilities(0).getAffects(0).getRef())
+                .isEqualTo(bov.getComponents(0).getBomRef());
+        assertThat(bov.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/>=4.14");
         assertThat(dataSource.hasNext()).isFalse();
     }
 

@@ -85,7 +85,7 @@ final class CnaVersionInterpreter {
             return true;
         }
 
-        if (!isValidUpperBound(rawUpper.value(), rawUpper.inclusive())) {
+        if (!isValidUpperBound(rawUpper.value())) {
             return false;
         }
 
@@ -101,13 +101,13 @@ final class CnaVersionInterpreter {
         return true;
     }
 
-    private static boolean isValidUpperBound(String rawUpper, boolean inclusive) {
+    private static boolean isValidUpperBound(String rawUpper) {
         if ("*".equals(rawUpper)) {
             return true;
         }
         if (rawUpper.endsWith(".*")) {
             final String prefix = rawUpper.substring(0, rawUpper.length() - 2);
-            return isVersion(prefix) && (!inclusive || hasNumericLastComponent(prefix));
+            return isVersion(prefix) && hasNumericLastComponent(prefix);
         }
         return isVersion(rawUpper);
     }
@@ -173,7 +173,7 @@ final class CnaVersionInterpreter {
         }
         if (rawUpper.endsWith(".*")) {
             final String prefix = rawUpper.substring(0, rawUpper.length() - 2);
-            return new Bound(inclusive ? incrementLastComponent(prefix) : prefix, false);
+            return new Bound(incrementLastComponent(prefix), false);
         }
         return new Bound(rawUpper, inclusive);
     }

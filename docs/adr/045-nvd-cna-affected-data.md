@@ -14,17 +14,17 @@ Since then, many CVEs do not receive `configurations` from NIST.
 Without `configurations`, Dependency-Track stores the CVE with no affected components and cannot match it against any project component.
 Users have raised this gap in [#8099], [Discussion #8054], [#3390], and [#1563].
 
-A snapshot of the NVD modified feed taken on 2026-12-18 and 2026-12-21 shows the scale of the gap:
+Snapshots of the NVD modified feed show the scale of the gap:
 
-| Measure | Value |
-|:--|:--|
-| CVEs in feed | 9,971 |
-| CVEs with `affected` | 9,922 |
-| CVEs with `configurations` | 1,567 |
-| CVEs with `affected` but no `configurations` | 8,355 |
-| CNA entries with CPEs in CVEs without `configurations` | 9,833 |
-| CNA entries where all CPEs use wildcard versions (`*` or `-`) | 1,690 |
-| CNA entries where a CPE carries a concrete version (7,977 from Red Hat) | 8,143 |
+| Measure | Value | Snapshot |
+|:--|:--|:--|
+| CVEs in feed | 9,971 | 2026-12-18 |
+| CVEs with `affected` | 9,922 | 2026-12-18 |
+| CVEs with `configurations` | 1,567 | 2026-12-18 |
+| CVEs with `affected` but no `configurations` | 8,355 | 2026-12-18 |
+| CNA entries with CPEs in CVEs without `configurations` | 9,833 | 2026-12-21 |
+| CNA entries where all CPEs use wildcard versions (`*` or `-`) | 1,690 | 2026-12-21 |
+| CNA entries where a CPE carries a concrete version (7,977 from Red Hat) | 8,143 | 2026-12-21 |
 
 Even when NIST publishes `configurations`, its ranges are sometimes much coarser than the CNA's.
 For example, in [CVE-2026-46054], NIST says the Linux kernel is affected from 4.19 up to 7.0.4, while the Linux CNA lists fixes in 6.6.144, 6.12.95, 6.18.38, and 7.0.4.
@@ -142,7 +142,8 @@ Out of scope for this decision, and left for possible follow-up work:
 
 * Many more CVEs without NIST analysis become matchable for CPE-identified components.
 * Fewer false positives occur for CVEs where the CNA publishes per-branch fixes, such as Linux kernel stable branches.
-* In the 2026-12-21 NVD modified feed (9,693 records converted without errors), narrowing changed 113 CVEs and the fallback produced affected components for 671 CVEs.
+* The modified feed changes daily, and on 2026-12-21 it contained 9,693 records, all of which converted without errors.
+  In that run, narrowing changed 113 CVEs and the fallback produced affected components for 671 CVEs.
 * No changes are needed to the database schema, the BOV format, or the matching engine.
 * Existing installations will see a one-time surge of new findings after upgrading.
   This can trigger new-vulnerability notifications, policy violations, and CI gate failures within one analysis cycle.

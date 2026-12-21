@@ -127,7 +127,7 @@ class CnaVersionInterpreterTest {
     private static Stream<Arguments> wildcardUpperBoundCases() {
         return Stream.of(
                 Arguments.of(
-                        new CnaAffected.Version("3.0", "3.19.*", null, "affected", null, null), range("3.0", "3.19")),
+                        new CnaAffected.Version("3.0", "3.19.*", null, "affected", null, null), range("3.0", "3.20")),
                 Arguments.of(
                         new CnaAffected.Version("11.0", null, "11.*", "affected", null, null), range("11.0", "12")),
                 Arguments.of(
@@ -136,6 +136,22 @@ class CnaVersionInterpreterTest {
                 Arguments.of(
                         new CnaAffected.Version("1.0", "*", null, "affected", null, null),
                         new Interval(new Bound("1.0", true), null)));
+    }
+
+    @Test
+    void shouldTreatWildcardInLessThanAsWholeBranch() {
+        final var product = new CnaAffected.Product(
+                null,
+                null,
+                null,
+                "unaffected",
+                List.of(
+                        new CnaAffected.Version("6.0.0", "6.0.*", null, "affected", null, null),
+                        new CnaAffected.Version("5.3.0", "5.3.*", null, "affected", null, null)));
+
+        final List<Interval> intervals = CnaVersionInterpreter.affectedIntervals(product);
+
+        assertThat(intervals).containsExactly(range("5.3.0", "5.4"), range("6.0.0", "6.1"));
     }
 
     @Test
@@ -210,6 +226,7 @@ class CnaVersionInterpreterTest {
                 Arguments.of(List.of(new CnaAffected.Version("1.0", "publication", null, "affected", null, null))),
                 Arguments.of(List.of(new CnaAffected.Version("6.6.*", null, null, "affected", null, null))),
                 Arguments.of(List.of(new CnaAffected.Version("6.0", null, "6.6-rc1.*", "affected", null, null))),
+                Arguments.of(List.of(new CnaAffected.Version("6.0", "6.6-rc1.*", null, "affected", null, null))),
                 Arguments.of(List.of(new CnaAffected.Version(
                         "1.0",
                         "2.0",

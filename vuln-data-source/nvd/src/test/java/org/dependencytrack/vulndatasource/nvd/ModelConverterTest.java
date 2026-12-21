@@ -22,7 +22,6 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import com.google.protobuf.util.JsonFormat;
-import io.github.jeremylong.openvulnerability.client.nvd.DefCveItem;
 import net.javacrumbs.jsonunit.core.Option;
 import org.cyclonedx.proto.v1_7.Bom;
 import org.cyclonedx.proto.v1_7.Component;
@@ -43,12 +42,12 @@ class ModelConverterTest {
 
         String jsonFile = "src/test/resources/cve-vuln.json";
         String jsonString = new String(Files.readAllBytes(Paths.get(jsonFile)));
-        DefCveItem cveItem = new ObjectMapper()
+        NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(jsonString, DefCveItem.class);
+                .readValue(jsonString, NvdCveRecord.class);
 
-        Bom bov = ModelConverter.convert(cveItem);
+        Bom bov = ModelConverter.convert(cveRecord);
 
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
@@ -132,12 +131,12 @@ class ModelConverterTest {
     public void testVulnerabilityConversionWithNoRanges() throws IOException {
         String jsonFile = "src/test/resources/cve.json";
         String jsonString = new String(Files.readAllBytes(Paths.get(jsonFile)));
-        DefCveItem cveItem = new ObjectMapper()
+        NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(jsonString, DefCveItem.class);
+                .readValue(jsonString, NvdCveRecord.class);
 
-        Bom bov = ModelConverter.convert(cveItem);
+        Bom bov = ModelConverter.convert(cveRecord);
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo(/* language=JSON */ """
@@ -201,12 +200,12 @@ class ModelConverterTest {
                 .getClassLoader()
                 .getResource("CVE-2021-0002-duplicate-exact-version-matches.json")
                 .toURI()));
-        final DefCveItem cveItem = new ObjectMapper()
+        final NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(cveBytes, DefCveItem.class);
+                .readValue(cveBytes, NvdCveRecord.class);
 
-        final Bom bov = ModelConverter.convert(cveItem);
+        final Bom bov = ModelConverter.convert(cveRecord);
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo(/* language=JSON */ """
@@ -336,12 +335,12 @@ class ModelConverterTest {
                 .getClassLoader()
                 .getResource("CVE-2022-31022-all-versions-vulnerable.json")
                 .toURI()));
-        final DefCveItem cveItem = new ObjectMapper()
+        final NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(cveBytes, DefCveItem.class);
+                .readValue(cveBytes, NvdCveRecord.class);
 
-        final Bom bov = ModelConverter.convert(cveItem);
+        final Bom bov = ModelConverter.convert(cveRecord);
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo(/* language=JSON */ """
@@ -427,12 +426,12 @@ class ModelConverterTest {
                 .getClassLoader()
                 .getResource("CVE-2017-5638-cvssv3-rating.json")
                 .toURI()));
-        final DefCveItem cveItem = new ObjectMapper()
+        final NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(cveBytes, DefCveItem.class);
+                .readValue(cveBytes, NvdCveRecord.class);
 
-        final Bom bov = ModelConverter.convert(cveItem);
+        final Bom bov = ModelConverter.convert(cveRecord);
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo(/* language=JSON */ """
@@ -550,12 +549,12 @@ class ModelConverterTest {
                 .getClassLoader()
                 .getResource("CVE-2017-5638-cvssv4-rating.json")
                 .toURI()));
-        final DefCveItem cveItem = new ObjectMapper()
+        final NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(cveBytes, DefCveItem.class);
+                .readValue(cveBytes, NvdCveRecord.class);
 
-        final Bom bov = ModelConverter.convert(cveItem);
+        final Bom bov = ModelConverter.convert(cveRecord);
         assertThatJson(JsonFormat.printer().print(bov))
                 .when(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo(/* language=JSON */ """
@@ -662,12 +661,12 @@ class ModelConverterTest {
     public void testConversionWithIgnoringAmbiguousRunningOnCpeMatchesAlt() throws Exception {
         final byte[] cveBytes = Files.readAllBytes(Path.of(
                 getClass().getClassLoader().getResource("cve-2024-23113.json").toURI()));
-        final DefCveItem cveItem = new ObjectMapper()
+        final NvdCveRecord cveRecord = new ObjectMapper()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
                 .registerModule(new JavaTimeModule())
-                .readValue(cveBytes, DefCveItem.class);
+                .readValue(cveBytes, NvdCveRecord.class);
 
-        final Bom bov = ModelConverter.convert(cveItem);
+        final Bom bov = ModelConverter.convert(cveRecord);
 
         final var components = bov.getComponentsList();
         assertThat(components).isNotNull();

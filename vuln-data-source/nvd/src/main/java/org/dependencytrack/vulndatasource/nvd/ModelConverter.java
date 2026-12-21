@@ -21,14 +21,12 @@ package org.dependencytrack.vulndatasource.nvd;
 import com.google.protobuf.util.Timestamps;
 import io.github.jeremylong.openvulnerability.client.nvd.Config;
 import io.github.jeremylong.openvulnerability.client.nvd.CpeMatch;
-import io.github.jeremylong.openvulnerability.client.nvd.CveItem;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV2;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV2Data;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV3;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV3Data;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV4;
 import io.github.jeremylong.openvulnerability.client.nvd.CvssV4Data;
-import io.github.jeremylong.openvulnerability.client.nvd.DefCveItem;
 import io.github.jeremylong.openvulnerability.client.nvd.LangString;
 import io.github.jeremylong.openvulnerability.client.nvd.Metrics;
 import io.github.jeremylong.openvulnerability.client.nvd.Node;
@@ -97,8 +95,8 @@ final class ModelConverter {
 
     private ModelConverter() {}
 
-    static Bom convert(final DefCveItem nvdVuln) {
-        CveItem cveItem = nvdVuln.getCve();
+    static Bom convert(NvdCveRecord cveRecord) {
+        final NvdCveItem cveItem = cveRecord.cve();
         final Vulnerability.Builder vulnBuilder = Vulnerability.newBuilder()
                 .setSource(SOURCE_NVD)
                 .setId(cveItem.getId())

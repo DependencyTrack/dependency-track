@@ -114,6 +114,79 @@ class NvdVulnDataSourceTest {
     }
 
     @Test
+    void shouldParseRecordWhenAffectedContainsUnmodeledFields(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.meta"))
+                .willReturn(aResponse().withStatus(200).withBody("""
+                                lastModifiedDate:2026-01-01T00:00:00.000Z
+                                sha256:0000000000000000000000000000000000000000000000000000000000000000
+                                """)));
+
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.json.gz"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/gzip")
+                        .withBody(gzip(/* language=JSON */ """
+                                {
+                                  "vulnerabilities": [
+                                    {
+                                      "cve": {
+                                        "id": "CVE-2026-46054",
+                                        "sourceIdentifier": "416baaa9-dc9f-4396-8d5f-8c081fb06d67",
+                                        "published": "2026-01-01T00:00:00.000",
+                                        "lastModified": "2026-01-01T00:00:00.000",
+                                        "descriptions": [
+                                          {
+                                            "lang": "en",
+                                            "value": "Test vulnerability with CNA affected data"
+                                          }
+                                        ],
+                                        "metrics": {},
+                                        "affected": [
+                                          {
+                                            "source": "416baaa9-dc9f-4396-8d5f-8c081fb06d67",
+                                            "affectedData": [
+                                              {
+                                                "vendor": "Linux",
+                                                "product": "Linux",
+                                                "defaultStatus": "affected",
+                                                "cpes": ["cpe:2.3:o:linux:linux_kernel:*:*:*:*:*:*:*:*"],
+                                                "repo": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
+                                                "programFiles": ["net/core/dev.c"],
+                                                "platforms": ["Linux"],
+                                                "versions": [
+                                                  {
+                                                    "version": "0",
+                                                    "lessThan": "4.19",
+                                                    "status": "unaffected",
+                                                    "versionType": "semver",
+                                                    "changes": [
+                                                      {
+                                                        "at": "4.14",
+                                                        "status": "affected"
+                                                      }
+                                                    ]
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                                """))));
+
+        dataSource = createDataSource(wmRuntimeInfo.getHttpBaseUrl());
+
+        assertThat(dataSource.hasNext()).isTrue();
+        final Bom bov = dataSource.next();
+        assertThat(bov.getVulnerabilitiesCount()).isEqualTo(1);
+        assertThat(bov.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-46054");
+        assertThat(dataSource.hasNext()).isFalse();
+    }
+
+    @Test
     void shouldHandleFeedsUrlWithTrailingSlash(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
         stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.meta"))
                 .willReturn(aResponse().withStatus(200).withBody("""

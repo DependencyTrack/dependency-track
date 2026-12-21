@@ -799,10 +799,10 @@ class ModelConverterTest {
     }
 
     @Test
-    void shouldIgnoreCnaAffectedDataWhenConfigurationsArePresent() throws Exception {
+    void shouldNarrowNistRangesWithCnaAffectedData() throws Exception {
         final byte[] cveBytes = Files.readAllBytes(Path.of(getClass()
                 .getClassLoader()
-                .getResource("CVE-2026-46054-configurations-take-precedence.json")
+                .getResource("CVE-2026-46054-narrowed-by-cna-affected.json")
                 .toURI()));
         final NvdCveRecord cveRecord = objectMapper.readValue(cveBytes, NvdCveRecord.class);
 
@@ -814,7 +814,11 @@ class ModelConverterTest {
         assertThat(bov.getVulnerabilities(0).getAffectsList()).hasSize(1);
         assertThat(bov.getVulnerabilities(0).getAffects(0).getVersionsList())
                 .extracting(VulnerabilityAffectedVersions::getRange)
-                .containsExactly("vers:generic/>=4.19|<7.0.4");
+                .containsExactly(
+                        "vers:generic/>=4.19|<6.6.144",
+                        "vers:generic/>=6.7|<6.12.95",
+                        "vers:generic/>=6.13|<6.18.38",
+                        "vers:generic/>=6.19|<7.0.4");
     }
 
     @Test

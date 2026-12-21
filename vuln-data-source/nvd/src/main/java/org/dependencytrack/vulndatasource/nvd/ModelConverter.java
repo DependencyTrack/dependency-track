@@ -117,7 +117,7 @@ final class ModelConverter {
                 .ifPresent(vulnBuilder::setUpdated);
 
         final List<CpeMatch> cpeMatches = hasConfigurations(cveItem)
-                ? extractCpeMatches(cveItem.getId(), cveItem.getConfigurations())
+                ? CnaCpeMatchNarrower.narrow(cveItem, extractCpeMatches(cveItem.getId(), cveItem.getConfigurations()))
                 : CnaCpeMatchExtractor.extract(cveItem);
         final Map.Entry<List<Component>, List<VulnerabilityAffects>> componentsVulnAffectsPair =
                 processCpeMatches(cveItem.getId(), cpeMatches);

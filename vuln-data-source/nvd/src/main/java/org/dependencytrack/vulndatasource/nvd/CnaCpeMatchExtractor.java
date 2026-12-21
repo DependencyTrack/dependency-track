@@ -44,20 +44,14 @@ final class CnaCpeMatchExtractor {
     private CnaCpeMatchExtractor() {}
 
     static List<CpeMatch> extract(NvdCveItem cve) {
-        final String sourceIdentifier = cve.getSourceIdentifier();
-        final List<CnaAffected> affectedBlocks = cve.getAffected();
-        if (sourceIdentifier == null || affectedBlocks == null || affectedBlocks.isEmpty()) {
+        final List<CnaAffected.Product> products = cve.cnaProducts();
+        if (products.isEmpty()) {
             return List.of();
         }
 
         final var matches = new ArrayList<CpeMatch>();
-        for (final CnaAffected block : affectedBlocks) {
-            if (!sourceIdentifier.equals(block.source())) {
-                continue;
-            }
-            for (final CnaAffected.Product product : block.affectedData()) {
-                extractFromProduct(cve.getId(), product, matches);
-            }
+        for (final CnaAffected.Product product : products) {
+            extractFromProduct(cve.getId(), product, matches);
         }
         return List.copyOf(matches);
     }
@@ -105,7 +99,7 @@ final class CnaCpeMatchExtractor {
         }
     }
 
-    private static @Nullable CpeMatch toCpeMatch(String cveId, Cpe cpe, Interval interval) {
+    static @Nullable CpeMatch toCpeMatch(String cveId, Cpe cpe, Interval interval) {
         if (isExactVersion(interval)) {
             final String criteria =
                     withVersion(cveId, cpe, requireNonNull(interval.lower()).version());

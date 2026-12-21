@@ -26,6 +26,7 @@ import io.github.jeremylong.openvulnerability.client.nvd.Reference;
 import org.jspecify.annotations.Nullable;
 
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 final class NvdCveItem extends CveItem {
@@ -47,5 +48,21 @@ final class NvdCveItem extends CveItem {
     @Nullable
     List<CnaAffected> getAffected() {
         return affected;
+    }
+
+    /// Returns affected products asserted by the CVE's own CNA, excluding ADP blocks.
+    List<CnaAffected.Product> cnaProducts() {
+        final String sourceIdentifier = getSourceIdentifier();
+        if (sourceIdentifier == null || affected == null || affected.isEmpty()) {
+            return List.of();
+        }
+
+        final var products = new ArrayList<CnaAffected.Product>();
+        for (final CnaAffected block : affected) {
+            if (sourceIdentifier.equals(block.source())) {
+                products.addAll(block.affectedData());
+            }
+        }
+        return List.copyOf(products);
     }
 }

@@ -19,6 +19,8 @@
 package org.dependencytrack.resources.v2;
 
 import alpine.server.auth.PermissionRequired;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.packageurl.MalformedPackageURLException;
 import com.github.packageurl.PackageURL;
 import org.apache.commons.lang3.StringUtils;
@@ -28,6 +30,8 @@ import org.dependencytrack.api.v2.model.ListComponentsResponse;
 import org.dependencytrack.api.v2.model.ListComponentsResponseItem;
 import org.dependencytrack.api.v2.model.ProjectState;
 import org.dependencytrack.api.v2.model.SortDirection;
+import org.dependencytrack.api.v2.model.UpdateComponentLicenseRequest;
+import org.dependencytrack.api.v2.model.UpdateComponentRequest;
 import org.dependencytrack.auth.Permissions;
 import org.dependencytrack.common.pagination.Page;
 import org.dependencytrack.exception.InvalidSortFieldException;
@@ -55,6 +59,7 @@ import org.slf4j.LoggerFactory;
 import us.springett.parsers.cpe.CpeParser;
 import us.springett.parsers.cpe.exceptions.CpeParsingException;
 
+import jakarta.inject.Inject;
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.NotAuthorizedException;
@@ -66,6 +71,7 @@ import jakarta.ws.rs.ext.Provider;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -74,6 +80,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import static org.dependencytrack.persistence.jdbi.JdbiFactory.inJdbiTransaction;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiHandle;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.withJdbiHandle;
 import static org.dependencytrack.resources.v2.mapping.ModelMapper.map;
@@ -93,6 +100,13 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
     @Context
     private UriInfo uriInfo;
+
+    private final ObjectMapper objectMapper;
+
+    @Inject
+    ComponentsResource(final ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
 
     @Override
     @PermissionRequired({Permissions.Constants.PORTFOLIO_MANAGEMENT, Permissions.Constants.PORTFOLIO_MANAGEMENT_UPDATE})
@@ -124,6 +138,34 @@ public class ComponentsResource extends AbstractApiResource implements Component
             }
             throw e;
         }
+    }
+
+    @Override
+    @PermissionRequired({Permissions.Constants.PORTFOLIO_MANAGEMENT, Permissions.Constants.PORTFOLIO_MANAGEMENT_UPDATE})
+    public Response updateComponent(final UUID uuid, final UpdateComponentRequest request) {
+        return inJdbiTransaction(getAlpineRequest(), handle -> {
+            requireComponentAccess(handle, uuid);
+            ComponentDao componentDao = handle.attach(ComponentDao.class);
+            ComponentLicenseDao componentLicenseDao = handle.attach(ComponentLicenseDao.class);
+
+            final long componentId = componentDao.getComponentId(uuid);
+            final List<String> licenseIdentifiers = request.getLicenses().stream()
+                    .map(licenseRequest -> StringUtils.trimToNull(licenseRequest.getLicense()))
+                    .filter(identifier -> identifier != null)
+                    .collect(Collectors.toList());
+            final Map<String, Long> licenseIdsByIdentifier =
+                    componentLicenseDao.getLicenseIdsByIdOrName(handle, licenseIdentifiers);
+            final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows =
+                    buildComponentLicenseRows(componentId, request.getLicenses(), licenseIdsByIdentifier);
+
+            final ComponentLicenseDao.ComponentLicenseRow legacyLicense =
+                    licenseRows.isEmpty() ? null : licenseRows.getFirst();
+            componentDao.updateComponent(toComponentUpdate(uuid, request, legacyLicense));
+            componentLicenseDao.replaceComponentLicenses(List.of(componentId), licenseRows);
+
+            LOGGER.info(SecurityMarkers.SECURITY_AUDIT, "Component updated: {}", request.getName());
+            return Response.noContent().build();
+        });
     }
 
     @Override
@@ -358,8 +400,157 @@ public class ComponentsResource extends AbstractApiResource implements Component
 
         qm.createComponent(component, true);
 
-        useJdbiHandle(qm, handle -> handle.attach(ComponentLicenseDao.class).replaceAll(component));
+        final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows;
+        if (component.getResolvedLicense() == null
+                && component.getLicense() == null
+                && component.getLicenseExpression() == null
+                && component.getLicenseUrl() == null) {
+            licenseRows = List.of();
+        } else {
+            licenseRows = List.of(new ComponentLicenseDao.ComponentLicenseRow(
+                    component.getId(),
+                    component.getResolvedLicense() != null
+                            ? component.getResolvedLicense().getId()
+                            : null,
+                    component.getLicense(),
+                    component.getLicenseExpression(),
+                    component.getLicenseUrl(),
+                    1,
+                    "DECLARED"));
+        }
+
+        useJdbiHandle(
+                qm,
+                handle -> handle.attach(ComponentLicenseDao.class)
+                        .replaceComponentLicenses(List.of(component.getId()), licenseRows));
 
         return component;
+    }
+
+    private ComponentDao.ComponentUpdate toComponentUpdate(
+            UUID uuid, UpdateComponentRequest request, ComponentLicenseDao.ComponentLicenseRow legacyLicense) {
+
+        ComponentDao.ComponentHashes hashes = request.getHashes() != null
+                ? new ComponentDao.ComponentHashes(
+                        StringUtils.trimToNull(request.getHashes().getMd5()),
+                        StringUtils.trimToNull(request.getHashes().getSha1()),
+                        StringUtils.trimToNull(request.getHashes().getSha256()),
+                        StringUtils.trimToNull(request.getHashes().getSha384()),
+                        StringUtils.trimToNull(request.getHashes().getSha512()),
+                        StringUtils.trimToNull(request.getHashes().getSha3256()),
+                        StringUtils.trimToNull(request.getHashes().getSha3384()),
+                        StringUtils.trimToNull(request.getHashes().getSha3512()),
+                        StringUtils.trimToNull(request.getHashes().getBlake2b256()),
+                        StringUtils.trimToNull(request.getHashes().getBlake2b384()),
+                        StringUtils.trimToNull(request.getHashes().getBlake2b512()),
+                        StringUtils.trimToNull(request.getHashes().getBlake3()),
+                        StringUtils.trimToNull(request.getHashes().getStreebog256()),
+                        StringUtils.trimToNull(request.getHashes().getStreebog512()))
+                : new ComponentDao.ComponentHashes(
+                        null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+
+        PackageURL purl = null;
+        try {
+            purl = request.getPurl() != null ? new PackageURL(request.getPurl()) : null;
+        } catch (MalformedPackageURLException e) {
+            throw new BadRequestException("Invalid package URL: %s".formatted(request.getPurl()), e);
+        }
+        final PackageURL purlCoordinates = PurlUtil.silentPurlCoordinatesOnly(purl);
+
+        final var component = new Component();
+        component.setGroup(StringUtils.trimToNull(request.getGroup()));
+        component.setName(StringUtils.trimToNull(request.getName()));
+        boolean isInternal = new InternalComponentIdentifier().isInternal(component);
+
+        return new ComponentDao.ComponentUpdate(
+                uuid,
+                StringUtils.trimToNull(request.getName()),
+                StringUtils.trimToNull(request.getDescription()),
+                StringUtils.trimToNull(request.getGroup()),
+                StringUtils.trimToNull(request.getVersion()),
+                request.getClassifier() != null ? request.getClassifier().name() : null,
+                StringUtils.trimToNull(request.getFilename()),
+                StringUtils.trimToNull(request.getExtension()),
+                hashes,
+                StringUtils.trimToNull(request.getCpe()),
+                StringUtils.trimToNull(request.getPublisher()),
+                serializeJson(request.getSupplier()),
+                serializeJson(request.getAuthors()),
+                purl != null ? purl.canonicalize() : null,
+                purlCoordinates != null ? purlCoordinates.canonicalize() : null,
+                StringUtils.trimToNull(request.getSwidTagId()),
+                isInternal,
+                StringUtils.trimToNull(request.getCopyright()),
+                StringUtils.trimToNull(request.getNotes()),
+                legacyLicense != null ? legacyLicense.licenseId() : null,
+                legacyLicense != null ? legacyLicense.license() : null,
+                legacyLicense != null ? legacyLicense.licenseExpression() : null,
+                legacyLicense != null ? legacyLicense.licenseUrl() : null);
+    }
+
+    private String serializeJson(final Object value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("Failed to serialize component metadata", e);
+        }
+    }
+
+    private List<ComponentLicenseDao.ComponentLicenseRow> buildComponentLicenseRows(
+            final long componentId,
+            final List<UpdateComponentLicenseRequest> licenseRequests,
+            final Map<String, Long> licenseIdsByIdentifier) {
+        if (licenseRequests == null || licenseRequests.isEmpty()) {
+            return List.of();
+        }
+
+        final Map<String, ComponentLicenseDao.ComponentLicenseRow> rowsByKey = new LinkedHashMap<>();
+
+        for (final UpdateComponentLicenseRequest request : licenseRequests) {
+            final String license = StringUtils.trimToNull(request.getLicense());
+            final String expression = StringUtils.trimToNull(request.getLicenseExpression());
+            Long licenseId = license != null && expression == null ? licenseIdsByIdentifier.get(license) : null;
+
+            final String key;
+            if (expression != null) {
+                key = "expression:" + expression;
+            } else if (licenseId != null) {
+                key = "resolved:" + licenseId;
+            } else if (license != null) {
+                key = "license:" + license;
+            } else {
+                continue;
+            }
+
+            rowsByKey.putIfAbsent(
+                    key,
+                    new ComponentLicenseDao.ComponentLicenseRow(
+                            componentId,
+                            licenseId,
+                            licenseId == null ? license : null,
+                            expression,
+                            StringUtils.trimToNull(request.getLicenseUrl()),
+                            0,
+                            request.getAcknowledgement().name()));
+        }
+
+        final List<ComponentLicenseDao.ComponentLicenseRow> licenseRows = new ArrayList<>(rowsByKey.size());
+
+        int ordinality = 1;
+        for (final ComponentLicenseDao.ComponentLicenseRow row : rowsByKey.values()) {
+            licenseRows.add(new ComponentLicenseDao.ComponentLicenseRow(
+                    row.componentId(),
+                    row.licenseId(),
+                    row.license(),
+                    row.licenseExpression(),
+                    row.licenseUrl(),
+                    ordinality++,
+                    row.acknowledgement()));
+        }
+
+        return licenseRows;
     }
 }

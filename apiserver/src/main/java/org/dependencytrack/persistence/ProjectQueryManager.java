@@ -341,6 +341,16 @@ final class ProjectQueryManager extends QueryManager {
 
             final Set<Tag> resolvedTags = resolveTags(transientProject.getTags());
             bind(project, resolvedTags);
+
+            // A tag change used to load the mappedBy children collection as a side effect of
+            // persisting the new Tag objects, and the response then carried a "children" field.
+            // Load it explicitly for the same case, so the response no longer depends on that
+            // accident: without it the collection is still unloaded when the PersistenceManager
+            // closes, the field stays null, and the field silently disappears from the response.
+            if (!resolvedTags.isEmpty()) {
+                project.getChildren();
+            }
+
             return persist(project);
         });
     }

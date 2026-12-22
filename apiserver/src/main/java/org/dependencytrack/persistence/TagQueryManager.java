@@ -683,14 +683,32 @@ public class TagQueryManager extends QueryManager {
      */
     @Override
     public Tag createTag(final String name) {
-        final String loweredTrimmedTag = StringUtils.lowerCase(StringUtils.trimToNull(name));
+        final String loweredTrimmedTag = normalizeName(name);
         final Tag resolvedTag = getTagByName(loweredTrimmedTag);
         if (resolvedTag != null) {
             return resolvedTag;
         }
-        final Tag tag = new Tag();
-        tag.setName(loweredTrimmedTag);
-        return persist(tag);
+
+        // Two requests can create the same tag at the same time. Both miss the lookup
+        // above, both insert, and the loser used to fail on the unique index. With
+        // ON CONFLICT DO NOTHING the loser waits for the winner and then does nothing.
+        // The lookup below is a separate statement on purpose: a single statement would
+        // keep the snapshot it started with and miss the row the other transaction just
+        // committed.
+        try (var _ = new ScopedCustomization(pm).withProperty(PROPERTY_QUERY_SQL_ALLOWALL, "true")) {
+            final Query<?> query = pm.newQuery(Query.SQL, /* language=SQL */ """
+                    INSERT INTO "TAG" ("NAME")
+                    VALUES (?)
+                    ON CONFLICT ("NAME") DO NOTHING
+                    """);
+            executeAndCloseWithArray(query, loweredTrimmedTag);
+        }
+
+        final Tag tag = getTagByName(loweredTrimmedTag);
+        if (tag == null) {
+            throw new IllegalStateException("Tag %s does not exist after it was inserted".formatted(loweredTrimmedTag));
+        }
+        return tag;
     }
 
     /**
@@ -701,16 +719,24 @@ public class TagQueryManager extends QueryManager {
      */
     @Override
     public Set<Tag> createTags(final Collection<String> names) {
-        final Set<Tag> newTags = new HashSet<>();
-        for (final String name : names) {
-            final String loweredTrimmedTag = StringUtils.lowerCase(StringUtils.trimToNull(name));
-            if (getTagByName(loweredTrimmedTag) == null) {
-                final Tag tag = new Tag();
-                tag.setName(loweredTrimmedTag);
-                newTags.add(tag);
-            }
+        // Two requests creating the same tags in different orders deadlock, each holding
+        // a row the other one wants. Sorting first means everyone takes the locks in the
+        // same order. Sort after normalising, or "Foo" and "foo" could still land in
+        // different places.
+        final List<String> sortedNames = names.stream()
+                .map(TagQueryManager::normalizeName)
+                .sorted(Comparator.nullsFirst(Comparator.<String>naturalOrder()))
+                .toList();
+
+        final Set<Tag> tags = new HashSet<>();
+        for (final String name : sortedNames) {
+            tags.add(createTag(name));
         }
-        return new HashSet<>(persist(newTags));
+        return tags;
+    }
+
+    private static String normalizeName(final String name) {
+        return StringUtils.lowerCase(StringUtils.trimToNull(name));
     }
 
     /**

@@ -67,6 +67,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -94,10 +95,16 @@ final class ModelConverter {
     private static final Source SOURCE_GITHUB =
             Source.newBuilder().setName("GITHUB").build();
     private static final Source SOURCE_NVD = Source.newBuilder().setName("NVD").build();
+    private static final Set<String> NON_VERSION_TOKENS =
+            Set.of("publication", "n/a", "none", "unknown", "unspecified");
 
     private ModelConverter() {}
 
     static Bom convert(final DefCveItem nvdVuln) {
+        return convert(nvdVuln, null);
+    }
+
+    static Bom convert(final DefCveItem nvdVuln, @Nullable List<NvdAffected> affected) {
         CveItem cveItem = nvdVuln.getCve();
         final Vulnerability.Builder vulnBuilder = Vulnerability.newBuilder()
                 .setSource(SOURCE_NVD)
@@ -117,7 +124,20 @@ final class ModelConverter {
                 .map(Timestamps::fromSeconds)
                 .ifPresent(vulnBuilder::setUpdated);
 
-        final List<CpeMatch> cpeMatches = extractCpeMatches(cveItem.getId(), cveItem.getConfigurations());
+        final List<Config> configurations = cveItem.getConfigurations();
+        // Gate on raw configurations rather than extracted matches so an explicit NIST
+        // analysis (e.g. negate/non-vulnerable only) is never overridden by CNA fallback data.
+        final List<NormalizedCpeMatch> cpeMatches = (configurations != null && !configurations.isEmpty())
+                ? extractCpeMatches(cveItem.getId(), configurations).stream()
+                        .map(cpeMatch -> new NormalizedCpeMatch(
+                                cpeMatch.getCriteria(),
+                                cpeMatch.getVersionStartExcluding(),
+                                cpeMatch.getVersionStartIncluding(),
+                                cpeMatch.getVersionEndExcluding(),
+                                cpeMatch.getVersionEndIncluding(),
+                                null))
+                        .toList()
+                : extractAffectedCpeMatches(cveItem.getId(), cveItem.getSourceIdentifier(), affected);
         final Map.Entry<List<Component>, List<VulnerabilityAffects>> componentsVulnAffectsPair =
                 processCpeMatches(cveItem.getId(), cpeMatches);
         final List<Component> components = componentsVulnAffectsPair.getKey();
@@ -200,15 +220,131 @@ final class ModelConverter {
         return cpeMatchesByCpe.values().stream().flatMap(Collection::stream).toList();
     }
 
+    private record NormalizedCpeMatch(
+            String criteria,
+            @Nullable String versionStartExcluding,
+            @Nullable String versionStartIncluding,
+            @Nullable String versionEndExcluding,
+            @Nullable String versionEndIncluding,
+            @Nullable String exactVersion) {}
+
+    private static List<NormalizedCpeMatch> extractAffectedCpeMatches(
+            String cveId, @Nullable String sourceIdentifier, @Nullable List<NvdAffected> affectedList) {
+        if (affectedList == null || affectedList.isEmpty() || sourceIdentifier == null || sourceIdentifier.isBlank()) {
+            return Collections.emptyList();
+        }
+
+        final var matches = new ArrayList<NormalizedCpeMatch>();
+        for (final NvdAffected affected : affectedList) {
+            if (affected.source() == null || !sourceIdentifier.equalsIgnoreCase(affected.source())) {
+                continue;
+            }
+            final List<NvdAffected.AffectedData> dataList = affected.affectedData();
+            if (dataList == null) {
+                continue;
+            }
+            for (final NvdAffected.AffectedData data : dataList) {
+                final List<String> cpes = data.cpes();
+                if (cpes == null || cpes.isEmpty()) {
+                    continue;
+                }
+                final List<NvdAffected.VersionRange> versions = data.versions();
+                if (versions == null || versions.isEmpty()) {
+                    if ("affected".equalsIgnoreCase(data.defaultStatus())) {
+                        for (final String cpeStr : cpes) {
+                            if (isValidCpe(cveId, cpeStr)) {
+                                matches.add(new NormalizedCpeMatch(cpeStr, null, null, null, null, null));
+                            }
+                        }
+                    }
+                    continue;
+                }
+                for (final String cpeStr : cpes) {
+                    if (!isValidCpe(cveId, cpeStr)) {
+                        continue;
+                    }
+                    for (final NvdAffected.VersionRange vr : versions) {
+                        final NormalizedCpeMatch match = toAffectedCpeMatch(cpeStr, vr);
+                        if (match != null) {
+                            matches.add(match);
+                        }
+                    }
+                }
+            }
+        }
+        return matches;
+    }
+
+    private static @Nullable NormalizedCpeMatch toAffectedCpeMatch(String cpeStr, NvdAffected.VersionRange vr) {
+        if (!"affected".equalsIgnoreCase(vr.status()) || "git".equalsIgnoreCase(vr.versionType())) {
+            return null;
+        }
+        final String start = vr.version();
+        if (!isUsableVersionBound(start)) {
+            return null;
+        }
+        final String lt = vr.lessThan();
+        if (lt != null) {
+            if (!isUsableVersionBound(lt)) {
+                return null;
+            }
+            final String startIncl = "*".equals(start) ? null : start;
+            final String endExcl = "*".equals(lt) ? null : lt;
+            if (startIncl == null && endExcl == null) {
+                return null;
+            }
+            return new NormalizedCpeMatch(cpeStr, null, startIncl, endExcl, null, null);
+        }
+        final String lte = vr.lessThanOrEqual();
+        if (lte != null) {
+            if (!isUsableVersionBound(lte)) {
+                return null;
+            }
+            final String startIncl = "*".equals(start) ? null : start;
+            final String endIncl = "*".equals(lte) ? null : lte;
+            if (startIncl == null && endIncl == null) {
+                return null;
+            }
+            return new NormalizedCpeMatch(cpeStr, null, startIncl, null, endIncl, null);
+        }
+        return new NormalizedCpeMatch(cpeStr, null, null, null, null, start);
+    }
+
+    private static boolean isUsableVersionBound(@Nullable String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        if ("*".equals(value)) {
+            return true;
+        }
+        if (NON_VERSION_TOKENS.contains(value.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        return value.chars().noneMatch(Character::isWhitespace);
+    }
+
+    private static boolean isValidCpe(final String cveId, @Nullable String cpeStr) {
+        if (cpeStr == null || cpeStr.isBlank()) {
+            return false;
+        }
+        try {
+            CpeParser.parse(cpeStr);
+            return true;
+        } catch (CpeParsingException e) {
+            LOGGER.warn("Failed to parse CPE of {}; Skipping", cveId, e);
+            return false;
+        }
+    }
+
     private static Map.Entry<List<Component>, List<VulnerabilityAffects>> processCpeMatches(
-            final String cveId, final List<CpeMatch> cpeMatches) {
+            final String cveId, final List<NormalizedCpeMatch> cpeMatches) {
         final var componentByCpe = new HashMap<String, Component>();
         final var vulnAffectsBuilderByBomRef = new HashMap<String, VulnerabilityAffects.Builder>();
 
-        for (final CpeMatch cpeMatch : cpeMatches) {
+        for (final NormalizedCpeMatch cpeMatch : cpeMatches) {
             final Cpe cpe;
             try {
-                cpe = CpeParser.parse(cpeMatch.getCriteria());
+                cpe = CpeParser.parse(cpeMatch.criteria());
             } catch (CpeParsingException e) {
                 // Invalid CPEs were filtered out in a previous step,
                 // so this should never ever fail.
@@ -217,7 +353,7 @@ final class ModelConverter {
             }
 
             final Component component = componentByCpe.computeIfAbsent(
-                    cpeMatch.getCriteria(),
+                    cpeMatch.criteria(),
                     cpeStr -> Component.newBuilder()
                             .setBomRef(UUID.nameUUIDFromBytes(cpeStr.getBytes(UTF_8))
                                     .toString())
@@ -227,14 +363,15 @@ final class ModelConverter {
                             .setCpe(cpeStr)
                             .build());
 
+            final String cpeVersion = cpeMatch.exactVersion() != null ? cpeMatch.exactVersion() : cpe.getVersion();
             final Vers versForCpeMatch;
             try {
                 versForCpeMatch = versFromNvdRange(
-                                cpeMatch.getVersionStartExcluding(),
-                                cpeMatch.getVersionStartIncluding(),
-                                cpeMatch.getVersionEndExcluding(),
-                                cpeMatch.getVersionEndIncluding(),
-                                cpe.getVersion())
+                                cpeMatch.versionStartExcluding(),
+                                cpeMatch.versionStartIncluding(),
+                                cpeMatch.versionEndExcluding(),
+                                cpeMatch.versionEndIncluding(),
+                                cpeVersion)
                         .orElse(null);
             } catch (VersException exception) {
                 LOGGER.warn("Failed to construct vers from CPE {}", cpe, exception);
@@ -249,7 +386,7 @@ final class ModelConverter {
             // (e.g. some firmware or hardware). The entire product is considered
             // affected. vers has no representation for this, so we emit "-" as an exact
             // version and let downstream handle it verbatim.
-            if (versForCpeMatch == null && "-".equals(cpe.getVersion())) {
+            if (versForCpeMatch == null && "-".equals(cpeVersion)) {
                 final boolean shouldAddVersion = affectsBuilder.getVersionsList().stream()
                         .filter(VulnerabilityAffectedVersions::hasVersion)
                         .map(VulnerabilityAffectedVersions::getVersion)

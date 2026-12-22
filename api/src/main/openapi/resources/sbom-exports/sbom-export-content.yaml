@@ -1,0 +1,62 @@
+# This file is part of Dependency-Track.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OWASP Foundation. All Rights Reserved.
+get:
+  operationId: getSbomExportContent
+  summary: Download the content of an SBOM export
+  description: |-
+    Streams a ZIP archive with a `manifest.json` that lists every project of the export with its outcome.
+    For the `JSON` and `XML` formats, the archive holds one CycloneDX SBOM per exported project.
+    For the `CSV` format, it holds one `components.csv` with a row per component of every exported project.
+    Only available when the export's status is `COMPLETED` or `COMPLETED_WITH_ERRORS`.
+    Requires permission `VIEW_PORTFOLIO`.
+  tags:
+    - Sbom Exports
+  parameters:
+    - name: uuid
+      in: path
+      description: UUID of the SBOM export
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    "200":
+      description: ZIP archive of the export
+      headers:
+        Content-Disposition:
+          description: Suggested file name of the archive
+          schema:
+            type: string
+      content:
+        application/zip:
+          schema:
+            type: string
+            format: binary
+    "401":
+      $ref: "../../shared/responses/generic-unauthorized-error.yaml"
+    "403":
+      $ref: "../../shared/responses/generic-forbidden-error.yaml"
+    "404":
+      $ref: "../../shared/responses/generic-not-found-error.yaml"
+    "409":
+      description: The export has not completed
+      content:
+        application/problem+json:
+          schema:
+            $ref: "../../shared/schemas/problem-details.yaml"
+    default:
+      $ref: "../../shared/responses/generic-error.yaml"

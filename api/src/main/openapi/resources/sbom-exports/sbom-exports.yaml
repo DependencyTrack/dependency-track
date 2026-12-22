@@ -1,0 +1,103 @@
+# This file is part of Dependency-Track.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) OWASP Foundation. All Rights Reserved.
+get:
+  operationId: listSbomExports
+  summary: List SBOM exports
+  description: |-
+    Returns a paginated list of the SBOM exports created by the caller, newest first.
+    Exports of other users, service accounts, and API keys are not included.
+    Requires permission `VIEW_PORTFOLIO`.
+  tags:
+    - Sbom Exports
+  parameters:
+    - $ref: "../../shared/parameters/page-token.yaml"
+    - $ref: "../../shared/parameters/pagination-limit.yaml"
+  responses:
+    "200":
+      description: Paginated list of SBOM exports
+      content:
+        application/json:
+          schema:
+            $ref: "./schemas/list-sbom-exports-response.yaml"
+    "400":
+      $ref: "../../shared/responses/invalid-request-error.yaml"
+    "401":
+      $ref: "../../shared/responses/generic-unauthorized-error.yaml"
+    "403":
+      $ref: "../../shared/responses/generic-forbidden-error.yaml"
+    default:
+      $ref: "../../shared/responses/generic-error.yaml"
+post:
+  operationId: createSbomExport
+  summary: Create an SBOM export
+  description: |-
+    Creates an export of the SBOMs of multiple projects, as CycloneDX documents or as one CSV table.
+    The export runs in the background. Poll the export resource from the `Location` header
+    until its status is `COMPLETED` or `COMPLETED_WITH_ERRORS`, then download its content.
+
+    The projects are selected either explicitly with `project_uuids`, or with a `filter`
+    that has the same semantics as the filter parameters of `GET /projects`.
+    An empty filter selects every project the caller can access.
+    Portfolio access control applies, and the selection is fixed when the export is created.
+
+    A caller can have at most one export that is queued or running.
+
+    Requires permission `VIEW_PORTFOLIO`. The variants `INVENTORY_WITH_VULNERABILITIES` and `VDR`
+    additionally require `VIEW_VULNERABILITY`, `VULNERABILITY_ANALYSIS`, or `VULNERABILITY_ANALYSIS_READ`.
+  tags:
+    - Sbom Exports
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: "./schemas/create-sbom-export-request.yaml"
+  responses:
+    "202":
+      description: Export created and queued
+      headers:
+        Location:
+          description: URL of the created export
+          schema:
+            type: string
+            format: uri
+      content:
+        application/json:
+          schema:
+            $ref: "./schemas/sbom-export.yaml"
+    "400":
+      description: >-
+        The request is invalid, or its selection cannot be exported,
+        for example because it matches no project.
+      content:
+        application/problem+json:
+          schema:
+            oneOf:
+              - $ref: "../../shared/schemas/invalid-request-problem-details.yaml"
+              - $ref: "../../shared/schemas/problem-details.yaml"
+    "401":
+      $ref: "../../shared/responses/generic-unauthorized-error.yaml"
+    "403":
+      $ref: "../../shared/responses/generic-forbidden-error.yaml"
+    "409":
+      description: The caller already has an export that is queued or running
+      content:
+        application/problem+json:
+          schema:
+            $ref: "../../shared/schemas/problem-details.yaml"
+    default:
+      $ref: "../../shared/responses/generic-error.yaml"

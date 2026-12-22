@@ -1,0 +1,74 @@
+{
+  "advisories": {
+    "drupal/typogrify": [
+      {
+        "advisoryId": "SA-CONTRIB-2024-002",
+        "packageName": "drupal/typogrify",
+        "title": "Typogrify - Moderately critical - Cross Site Scripting - SA-CONTRIB-2024-002",
+        "link": "https://www.drupal.org/sa-contrib-2024-002",
+        "cve": "CVE-2024-13238",
+        "affectedVersions": "<1.3.0",
+        "reportedAt": "2024-01-10 18:00:05",
+        "composerRepository": "http://packages.drupal.org/8/",
+        "sources": [
+          {
+            "name": "Typogrify - Moderately critical - Cross Site Scripting - SA-CONTRIB-2024-002",
+            "remoteId": "SA-CONTRIB-2024-002"
+          }
+        ]
+      }
+    ],
+    "drupal/core": [
+      {
+        "advisoryId": "SA-CORE-2020-013",
+        "packageName": "drupal/core",
+        "title": "Drupal core - Critical - Arbitrary PHP code execution - SA-CORE-2020-013",
+        "link": "https://www.drupal.org/sa-core-2020-013",
+        "cve": "CVE-2020-28949 CVE-2020-28948",
+        "affectedVersions": ">=7.0 <7.75 || >= 8.0.0 <8.8.12 || >= 8.9.0 <8.9.10 || >=9.0.0 <9.0.9",
+        "reportedAt": "2020-11-25 23:57:48",
+        "composerRepository": "https://packagist.org/",
+        "sources": [
+          {
+            "name": "Drupal core - Critical - Arbitrary PHP code execution - SA-CORE-2020-013",
+            "remoteId": "SA-CORE-2020-013"
+          }
+        ]
+      },
+      {
+        "advisoryId": "SA-CORE-2023-005",
+        "packageName": "drupal/core",
+        "title": "Drupal core - Moderately critical - Access bypass - SA-CORE-2023-005",
+        "link": "https://www.drupal.org/sa-core-2023-005",
+        "cve": "CVE-2023-31250",
+        "affectedVersions": "<7.96.0 || >=9.4.0 <9.4.14 || >=9.5.0 <9.5.8 || >=10.0.0 <10.0.8 || 8.0.* || 8.1.* || 8.2.* || 8.3.* || 8.4.* || 8.5.* || 8.6.* || 8.7.* || 8.8.* || 8.9.* || 9.0.* || 9.1.* || 9.2.* || 9.3.*",
+        "reportedAt": "2023-04-19 17:06:18",
+        "composerRepository": "https://packagist.org/",
+        "sources": [
+          {
+            "name": "Drupal core - Moderately critical - Access bypass - SA-CORE-2023-005",
+            "remoteId": "SA-CORE-2023-005"
+          }
+        ]
+      }
+    ],
+    "drupal/link_click_count": [
+      {
+        "advisoryId": "SA-CONTRIB-2017-094",
+        "packageName": "drupal/link_click_count",
+        "title": "Link Click Count - Critical - Unsupported - SA-CONTRIB-2017-094",
+        "link": "https://www.drupal.org/sa-contrib-2017-094",
+        "cve": null,
+        "affectedVersions": "*",
+        "reportedAt": "2017-12-20 14:12:47",
+        "composerRepository": "http://packages.drupal.org/8/",
+        "sources": [
+          {
+            "name": "Link Click Count - Critical - Unsupported - SA-CONTRIB-2017-094",
+            "remoteId": "SA-CONTRIB-2017-094"
+          }
+        ]
+      }
+    ]
+  }
+}

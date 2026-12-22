@@ -192,6 +192,10 @@ public final class TaskSchedulerInitializer implements ServletContextListener {
                         "Package Metadata Maintenance",
                         getCronScheduleFromConfig(config, ConfigKeys.TASK_PACKAGE_METADATA_MAINTENANCE_CRON),
                         new PackageMetadataMaintenanceTask()),
+                recurringTaskTriggeredOnFirstRun(
+                        "Composer Mirror",
+                        getCronScheduleFromConfig(config, ConfigKeys.TASK_COMPOSER_VULN_DATA_SOURCE_MIRROR_CRON),
+                        () -> vulnDataSourceMirrorService.trigger("composer", null)),
                 recurringTask(
                         "Defect Dojo Upload",
                         getCronScheduleFromConfig(config, ConfigKeys.TASK_DEFECT_DOJO_UPLOAD_CRON),

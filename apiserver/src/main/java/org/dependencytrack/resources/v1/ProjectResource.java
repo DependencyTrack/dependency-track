@@ -21,6 +21,8 @@ package org.dependencytrack.resources.v1;
 import alpine.model.Team;
 import alpine.model.auth.Principal;
 import alpine.server.auth.PermissionRequired;
+import com.github.packageurl.MalformedPackageURLException;
+import com.github.packageurl.PackageURL;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.headers.Header;
@@ -58,6 +60,8 @@ import org.dependencytrack.resources.v1.vo.BomUploadResponse;
 import org.dependencytrack.resources.v1.vo.CloneProjectRequest;
 import org.dependencytrack.resources.v1.vo.ConciseProject;
 import org.dependencytrack.resources.v1.vo.ListProjectsResponseItem;
+import org.dependencytrack.resources.v1.vo.PatchProjectRequest;
+import org.jspecify.annotations.Nullable;
 import org.owasp.security.logging.SecurityMarkers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -87,10 +91,12 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static java.util.Objects.requireNonNullElse;
 import static org.dependencytrack.common.MdcKeys.MDC_PROJECT_NAME;
@@ -872,20 +878,8 @@ public class ProjectResource extends AbstractApiResource {
                     @PathParam("uuid")
                     @ValidUuid
                     String uuid,
-            Project jsonProject) {
-        final Validator validator = getValidator();
-        failOnValidationError(
-                validator.validateProperty(jsonProject, "authors"),
-                validator.validateProperty(jsonProject, "publisher"),
-                validator.validateProperty(jsonProject, "group"),
-                jsonProject.getName() != null ? validator.validateProperty(jsonProject, "name") : Set.of(),
-                validator.validateProperty(jsonProject, "description"),
-                validator.validateProperty(jsonProject, "version"),
-                validator.validateProperty(jsonProject, "classifier"),
-                validator.validateProperty(jsonProject, "collectionLogic"),
-                validator.validateProperty(jsonProject, "cpe"),
-                validator.validateProperty(jsonProject, "purl"),
-                validator.validateProperty(jsonProject, "swidTagId"));
+            PatchProjectRequest request) {
+        failOnValidationError(getValidator().validate(request));
 
         try (final var qm = new QueryManager(getAlpineRequest())) {
             final Project updatedProject = qm.callInTransaction(() -> {
@@ -897,8 +891,8 @@ public class ProjectResource extends AbstractApiResource {
                 }
                 requireAccess(qm, project);
                 // if project is newly set to latest, ensure user has access to current latest version to modify it
-                if (jsonProject.isLatest() && !project.isLatest()) {
-                    final var oldName = jsonProject.getName() != null ? jsonProject.getName() : project.getName();
+                if (Boolean.TRUE.equals(request.isLatest()) && !project.isLatest()) {
+                    final var oldName = request.name() != null ? request.name() : project.getName();
                     final Project oldLatest = ProjectAccess.unrestricted(() -> qm.getLatestProjectVersion(oldName));
                     if (oldLatest != null) {
                         requireAccess(qm, oldLatest);
@@ -907,29 +901,33 @@ public class ProjectResource extends AbstractApiResource {
 
                 var modified = false;
                 project = qm.detachWithGroups(project, List.of(FetchGroup.DEFAULT, Project.FetchGroup.PARENT.name()));
-                modified |= setIfDifferent(jsonProject, project, Project::getName, Project::setName);
-                modified |= setIfDifferent(jsonProject, project, Project::getVersion, Project::setVersion);
-                modified |= setIfDifferent(jsonProject, project, Project::getAuthors, Project::setAuthors);
-                modified |= setIfDifferent(jsonProject, project, Project::getPublisher, Project::setPublisher);
-                modified |= setIfDifferent(jsonProject, project, Project::getGroup, Project::setGroup);
-                modified |= setIfDifferent(jsonProject, project, Project::getDescription, Project::setDescription);
-                modified |= setIfDifferent(jsonProject, project, Project::getClassifier, Project::setClassifier);
+                modified |= setIfDifferent(request.name(), project, Project::getName, Project::setName);
+                modified |= setIfDifferent(request.version(), project, Project::getVersion, Project::setVersion);
+                modified |= setIfDifferent(request.authors(), project, Project::getAuthors, Project::setAuthors);
+                modified |= setIfDifferent(request.publisher(), project, Project::getPublisher, Project::setPublisher);
+                modified |= setIfDifferent(request.group(), project, Project::getGroup, Project::setGroup);
+                modified |= setIfDifferent(
+                        request.description(), project, Project::getDescription, Project::setDescription);
                 modified |=
-                        setIfDifferent(jsonProject, project, Project::getCollectionLogic, Project::setCollectionLogic);
-                modified |= setIfDifferent(jsonProject, project, Project::getCollectionTag, Project::setCollectionTag);
-                modified |= setIfDifferent(jsonProject, project, Project::getCpe, Project::setCpe);
-                modified |= setIfDifferent(jsonProject, project, Project::getPurl, Project::setPurl);
-                modified |= setIfDifferent(jsonProject, project, Project::getSwidTagId, Project::setSwidTagId);
-                modified |= setIfDifferent(jsonProject, project, Project::getManufacturer, Project::setManufacturer);
-                modified |= setIfDifferent(jsonProject, project, Project::getSupplier, Project::setSupplier);
-                modified |= setIfDifferent(jsonProject, project, Project::isLatest, Project::setIsLatest);
-                modified |= setIfDifferent(jsonProject, project, Project::isActive, Project::setActive);
+                        setIfDifferent(request.classifier(), project, Project::getClassifier, Project::setClassifier);
+                modified |= setIfDifferent(
+                        request.collectionLogic(), project, Project::getCollectionLogic, Project::setCollectionLogic);
+                modified |= setIfDifferent(
+                        toTag(request.collectionTag()), project, Project::getCollectionTag, Project::setCollectionTag);
+                modified |= setIfDifferent(request.cpe(), project, Project::getCpe, Project::setCpe);
+                modified |= setIfDifferent(toPackageUrl(request.purl()), project, Project::getPurl, Project::setPurl);
+                modified |= setIfDifferent(request.swidTagId(), project, Project::getSwidTagId, Project::setSwidTagId);
+                modified |= setIfDifferent(
+                        request.manufacturer(), project, Project::getManufacturer, Project::setManufacturer);
+                modified |= setIfDifferent(request.supplier(), project, Project::getSupplier, Project::setSupplier);
+                modified |= setIfDifferent(request.isLatest(), project, Project::isLatest, Project::setIsLatest);
+                modified |= setIfDifferent(request.active(), project, Project::isActive, Project::setActive);
                 if (project.getCollectionLogic() != null && project.getClassifier() != null) {
                     project.setClassifier(null);
                     modified = true;
                 }
-                if (jsonProject.getParent() != null) {
-                    final UUID parentUuid = jsonProject.getParent().getUuid();
+                if (request.parent() != null) {
+                    final UUID parentUuid = request.parent().uuid();
                     if (parentUuid == null) {
                         throw new ClientErrorException(Response.status(Response.Status.BAD_REQUEST)
                                 .entity("parent.uuid must be provided when parent is set")
@@ -946,13 +944,14 @@ public class ProjectResource extends AbstractApiResource {
                             || !parent.getUuid().equals(project.getParent().getUuid());
                     project.setParent(parent);
                 }
-                if (isCollectionModified(jsonProject.getTags(), project.getTags())) {
+                final Set<org.dependencytrack.model.Tag> tags = toTags(request.tags());
+                if (isCollectionModified(tags, project.getTags())) {
                     modified = true;
-                    project.setTags(jsonProject.getTags());
+                    project.setTags(tags);
                 }
-                if (isCollectionModified(jsonProject.getExternalReferences(), project.getExternalReferences())) {
+                if (isCollectionModified(request.externalReferences(), project.getExternalReferences())) {
                     modified = true;
-                    project.setExternalReferences(jsonProject.getExternalReferences());
+                    project.setExternalReferences(request.externalReferences());
                 }
 
                 if (!modified) {
@@ -1013,30 +1012,58 @@ public class ProjectResource extends AbstractApiResource {
 
     /**
      * updates the given target object using the supplied setter method with the
-     * new value from the source object using the supplied getter method. But
-     * only if the new value is not {@code null} and it is not
+     * new value. But only if the new value is not {@code null} and it is not
      * {@link Object#equals(java.lang.Object) equal to} the old value.
+     * A {@code null} new value means "leave unchanged".
      *
-     * @param <T>    the type of the old and new value
-     * @param source the source object that contains the new value
-     * @param target the target object that should be updated
-     * @param getter the method to retrieve the new value from {@code source}
-     *               and the old value from {@code target}
-     * @param setter the method to set the new value on {@code target}
+     * @param <T>      the type of the old and new value
+     * @param newValue the new value, or {@code null} to leave the target unchanged
+     * @param target   the target object that should be updated
+     * @param getter   the method to retrieve the old value from {@code target}
+     * @param setter   the method to set the new value on {@code target}
      * @return {@code true} if {@code target} has been changed, else
      * {@code false}
      */
-    private <T> boolean setIfDifferent(
-            final Project source,
+    private static <T> boolean setIfDifferent(
+            final @Nullable T newValue,
             final Project target,
             final Function<Project, T> getter,
             final BiConsumer<Project, T> setter) {
-        final T newValue = getter.apply(source);
         if (newValue != null && !newValue.equals(getter.apply(target))) {
             setter.accept(target, newValue);
             return true;
         } else {
             return false;
+        }
+    }
+
+    private static org.dependencytrack.model.@Nullable Tag toTag(
+            final PatchProjectRequest.@Nullable TagReference tagReference) {
+        return tagReference != null ? new org.dependencytrack.model.Tag(tagReference.name()) : null;
+    }
+
+    private static @Nullable Set<org.dependencytrack.model.Tag> toTags(
+            final @Nullable List<PatchProjectRequest.TagReference> tagReferences) {
+        if (tagReferences == null) {
+            return null;
+        }
+
+        return tagReferences.stream()
+                .filter(Objects::nonNull)
+                .map(tagReference -> new org.dependencytrack.model.Tag(tagReference.name()))
+                .collect(Collectors.toSet());
+    }
+
+    private static @Nullable PackageURL toPackageUrl(final @Nullable String purl) {
+        if (purl == null) {
+            return null;
+        }
+
+        try {
+            return new PackageURL(purl);
+        } catch (MalformedPackageURLException e) {
+            // Not reachable for validated requests: the purl is checked by @PackageURL.
+            return null;
         }
     }
 

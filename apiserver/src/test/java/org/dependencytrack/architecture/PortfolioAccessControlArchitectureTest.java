@@ -50,7 +50,7 @@ class PortfolioAccessControlArchitectureTest {
             "org.dependencytrack.resources.v1.ProjectResource.createProject(org.dependencytrack.model.Project)",
             "org.dependencytrack.resources.v1.ProjectResource.getLatestProjectByName(java.lang.String)",
             "org.dependencytrack.resources.v1.ProjectResource.getProject(java.lang.String, java.lang.String)",
-            "org.dependencytrack.resources.v1.ProjectResource.patchProject(java.lang.String, org.dependencytrack.model.Project)",
+            "org.dependencytrack.resources.v1.ProjectResource.patchProject(java.lang.String, org.dependencytrack.resources.v1.vo.PatchProjectRequest)",
             "org.dependencytrack.resources.v1.ProjectResource.updateProject(org.dependencytrack.model.Project)",
             "org.dependencytrack.resources.v1.VexResource.uploadVex(java.lang.String, java.lang.String, java.lang.String, java.util.List)",
             "org.dependencytrack.resources.v1.VexResource.uploadVex(org.dependencytrack.resources.v1.vo.VexSubmitRequest)");

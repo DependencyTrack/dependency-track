@@ -132,6 +132,20 @@ class UserResourceAuthenticatedTest extends ResourceTest {
     }
 
     @Test
+    void getSelfShouldReturnFullnameOfManagedUser() {
+        qm.runInTransaction(() -> qm.getManagedUser("testuser").setFullname("Captain BlackBeard"));
+
+        final Response response = jersey.target(V1_USER + "/self")
+                .request()
+                .header("Authorization", "Bearer " + sessionToken)
+                .get(Response.class);
+        assertThat(response.getStatus()).isEqualTo(200);
+
+        final JsonObject json = parseJsonObject(response);
+        assertThat(json.getString("fullname", null)).isEqualTo("Captain BlackBeard");
+    }
+
+    @Test
     void getSelfNonUserTest() {
         Response response = jersey.target(V1_USER + "/self")
                 .request()

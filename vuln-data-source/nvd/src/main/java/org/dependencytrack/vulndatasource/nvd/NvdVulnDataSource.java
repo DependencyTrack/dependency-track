@@ -266,6 +266,7 @@ final class NvdVulnDataSource implements VulnDataSource {
         DefCveItem defCveItem = null;
         List<NvdAffected> affected = null;
         while (defCveItem == null) {
+            affected = null;
             try {
                 JsonToken token = currentJsonParser.nextToken();
                 if (token == JsonToken.END_ARRAY || token == null) {
@@ -295,9 +296,13 @@ final class NvdVulnDataSource implements VulnDataSource {
                     continue;
                 }
 
-                final JsonNode affectedNode = itemNode.path("cve").get("affected");
-                if (affectedNode != null && affectedNode.isArray() && !affectedNode.isEmpty()) {
-                    affected = objectMapper.convertValue(affectedNode, new TypeReference<List<NvdAffected>>() {});
+                final boolean hasConfigurations = defCveItem.getCve().getConfigurations() != null
+                        && !defCveItem.getCve().getConfigurations().isEmpty();
+                if (!hasConfigurations) {
+                    final JsonNode affectedNode = itemNode.path("cve").get("affected");
+                    if (affectedNode != null && affectedNode.isArray() && !affectedNode.isEmpty()) {
+                        affected = objectMapper.convertValue(affectedNode, new TypeReference<List<NvdAffected>>() {});
+                    }
                 }
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to parse CVE", e);

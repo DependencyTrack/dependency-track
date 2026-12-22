@@ -133,6 +133,7 @@ class NvdVulnDataSourceTest {
                                     {
                                       "cve": {
                                         "id": "CVE-2026-103645",
+                                        "sourceIdentifier": "a59d8014-47c4-4630-ab43-e1b13cbe58e3",
                                         "lastModified": "2026-12-08T17:18:50.077",
                                         "descriptions": [
                                           {
@@ -220,6 +221,126 @@ class NvdVulnDataSourceTest {
         assertThat(secondBom.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-103646");
         assertThat(secondBom.getComponentsList()).isEmpty();
         assertThat(secondBom.getVulnerabilities(0).getAffectsList()).isEmpty();
+        dataSource.markProcessed(secondBom);
+
+        assertThat(dataSource.hasNext()).isFalse();
+    }
+
+    @Test
+    void shouldIgnoreAffectedWhenConfigurationsPresent(WireMockRuntimeInfo wmRuntimeInfo) throws Exception {
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.meta"))
+                .willReturn(aResponse().withStatus(200).withBody("""
+                                lastModifiedDate:2026-12-08T17:18:50.077Z
+                                sha256:0000000000000000000000000000000000000000000000000000000000000000
+                                """)));
+
+        stubFor(get(urlEqualTo("/json/cve/2.0/nvdcve-2.0-modified.json.gz"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/gzip")
+                        .withBody(gzip(/* language=JSON */ """
+                                {
+                                  "vulnerabilities": [
+                                    {
+                                      "cve": {
+                                        "id": "CVE-2026-99910",
+                                        "sourceIdentifier": "example-cna",
+                                        "lastModified": "2026-12-08T17:18:50.077",
+                                        "descriptions": [
+                                          { "lang": "en", "value": "Has NIST configurations and CNA affected" }
+                                        ],
+                                        "configurations": [
+                                          {
+                                            "nodes": [
+                                              {
+                                                "operator": "OR",
+                                                "negate": false,
+                                                "cpeMatch": [
+                                                  {
+                                                    "vulnerable": true,
+                                                    "criteria": "cpe:2.3:a:example:nist_only:*:*:*:*:*:*:*:*",
+                                                    "versionStartIncluding": "1.0.0",
+                                                    "versionEndExcluding": "2.0.0"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ],
+                                        "affected": [
+                                          {
+                                            "source": "example-cna",
+                                            "affectedData": [
+                                              {
+                                                "defaultStatus": "unaffected",
+                                                "cpes": [ "cpe:2.3:a:example:should_ignore:*:*:*:*:*:*:*:*" ],
+                                                "versions": [
+                                                  {
+                                                    "version": "1.5.0",
+                                                    "lessThan": "1.6.0",
+                                                    "status": "affected"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    },
+                                    {
+                                      "cve": {
+                                        "id": "CVE-2026-99911",
+                                        "sourceIdentifier": "example-cna",
+                                        "lastModified": "2026-12-08T17:18:50.077",
+                                        "descriptions": [
+                                          { "lang": "en", "value": "No NIST configurations, uses CNA affected" }
+                                        ],
+                                        "affected": [
+                                          {
+                                            "source": "example-cna",
+                                            "affectedData": [
+                                              {
+                                                "defaultStatus": "unaffected",
+                                                "cpes": [ "cpe:2.3:a:example:fallback_only:*:*:*:*:*:*:*:*" ],
+                                                "versions": [
+                                                  {
+                                                    "version": "3.0.0",
+                                                    "lessThan": "3.2.0",
+                                                    "status": "affected"
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                                """))));
+
+        dataSource = createDataSource(wmRuntimeInfo.getHttpBaseUrl());
+
+        assertThat(dataSource.hasNext()).isTrue();
+        final Bom firstBom = dataSource.next();
+        assertThat(firstBom.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-99910");
+        assertThat(firstBom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:nist_only:*:*:*:*:*:*:*:*");
+        assertThat(firstBom.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/>=1.0.0|<2.0.0");
+        dataSource.markProcessed(firstBom);
+
+        assertThat(dataSource.hasNext()).isTrue();
+        final Bom secondBom = dataSource.next();
+        assertThat(secondBom.getVulnerabilities(0).getId()).isEqualTo("CVE-2026-99911");
+        assertThat(secondBom.getComponentsList())
+                .extracting(Component::getCpe)
+                .containsExactly("cpe:2.3:a:example:fallback_only:*:*:*:*:*:*:*:*");
+        assertThat(secondBom.getVulnerabilities(0).getAffects(0).getVersionsList())
+                .extracting(VulnerabilityAffectedVersions::getRange)
+                .containsExactly("vers:generic/>=3.0.0|<3.2.0");
         dataSource.markProcessed(secondBom);
 
         assertThat(dataSource.hasNext()).isFalse();

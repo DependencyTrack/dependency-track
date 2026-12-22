@@ -67,6 +67,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -94,6 +95,8 @@ final class ModelConverter {
     private static final Source SOURCE_GITHUB =
             Source.newBuilder().setName("GITHUB").build();
     private static final Source SOURCE_NVD = Source.newBuilder().setName("NVD").build();
+    private static final Set<String> NON_VERSION_TOKENS =
+            Set.of("publication", "n/a", "none", "unknown", "unspecified");
 
     private ModelConverter() {}
 
@@ -121,17 +124,20 @@ final class ModelConverter {
                 .map(Timestamps::fromSeconds)
                 .ifPresent(vulnBuilder::setUpdated);
 
-        final List<NormalizedCpeMatch> cpeMatches = new ArrayList<>();
-        extractCpeMatches(cveItem.getId(), cveItem.getConfigurations()).stream()
-                .map(cpeMatch -> new NormalizedCpeMatch(
-                        cpeMatch.getCriteria(),
-                        cpeMatch.getVersionStartExcluding(),
-                        cpeMatch.getVersionStartIncluding(),
-                        cpeMatch.getVersionEndExcluding(),
-                        cpeMatch.getVersionEndIncluding(),
-                        null))
-                .forEach(cpeMatches::add);
-        cpeMatches.addAll(extractAffectedCpeMatches(cveItem.getId(), affected));
+        final List<Config> configurations = cveItem.getConfigurations();
+        // Gate on raw configurations rather than extracted matches so an explicit NIST
+        // analysis (e.g. negate/non-vulnerable only) is never overridden by CNA fallback data.
+        final List<NormalizedCpeMatch> cpeMatches = (configurations != null && !configurations.isEmpty())
+                ? extractCpeMatches(cveItem.getId(), configurations).stream()
+                        .map(cpeMatch -> new NormalizedCpeMatch(
+                                cpeMatch.getCriteria(),
+                                cpeMatch.getVersionStartExcluding(),
+                                cpeMatch.getVersionStartIncluding(),
+                                cpeMatch.getVersionEndExcluding(),
+                                cpeMatch.getVersionEndIncluding(),
+                                null))
+                        .toList()
+                : extractAffectedCpeMatches(cveItem.getId(), cveItem.getSourceIdentifier(), affected);
         final Map.Entry<List<Component>, List<VulnerabilityAffects>> componentsVulnAffectsPair =
                 processCpeMatches(cveItem.getId(), cpeMatches);
         final List<Component> components = componentsVulnAffectsPair.getKey();
@@ -223,13 +229,16 @@ final class ModelConverter {
             @Nullable String exactVersion) {}
 
     private static List<NormalizedCpeMatch> extractAffectedCpeMatches(
-            final String cveId, @Nullable List<NvdAffected> affectedList) {
-        if (affectedList == null || affectedList.isEmpty()) {
+            String cveId, @Nullable String sourceIdentifier, @Nullable List<NvdAffected> affectedList) {
+        if (affectedList == null || affectedList.isEmpty() || sourceIdentifier == null || sourceIdentifier.isBlank()) {
             return Collections.emptyList();
         }
 
         final var matches = new ArrayList<NormalizedCpeMatch>();
         for (final NvdAffected affected : affectedList) {
+            if (affected.source() == null || !sourceIdentifier.equalsIgnoreCase(affected.source())) {
+                continue;
+            }
             final List<NvdAffected.AffectedData> dataList = affected.affectedData();
             if (dataList == null) {
                 continue;
@@ -255,30 +264,63 @@ final class ModelConverter {
                         continue;
                     }
                     for (final NvdAffected.VersionRange vr : versions) {
-                        if (!"affected".equalsIgnoreCase(vr.status())
-                                || vr.version() == null
-                                || vr.version().isBlank()) {
-                            continue;
-                        }
-                        final String start = vr.version();
-                        final String lt = vr.lessThan();
-                        final String lte = vr.lessThanOrEqual();
-                        if (lt != null) {
-                            final String startIncl = "*".equals(start) ? null : start;
-                            final String endExcl = "*".equals(lt) ? null : lt;
-                            matches.add(new NormalizedCpeMatch(cpeStr, null, startIncl, endExcl, null, null));
-                        } else if (lte != null) {
-                            final String startIncl = "*".equals(start) ? null : start;
-                            final String endIncl = "*".equals(lte) ? null : lte;
-                            matches.add(new NormalizedCpeMatch(cpeStr, null, startIncl, null, endIncl, null));
-                        } else {
-                            matches.add(new NormalizedCpeMatch(cpeStr, null, null, null, null, start));
+                        final NormalizedCpeMatch match = toAffectedCpeMatch(cpeStr, vr);
+                        if (match != null) {
+                            matches.add(match);
                         }
                     }
                 }
             }
         }
         return matches;
+    }
+
+    private static @Nullable NormalizedCpeMatch toAffectedCpeMatch(String cpeStr, NvdAffected.VersionRange vr) {
+        if (!"affected".equalsIgnoreCase(vr.status()) || "git".equalsIgnoreCase(vr.versionType())) {
+            return null;
+        }
+        final String start = vr.version();
+        if (!isUsableVersionBound(start)) {
+            return null;
+        }
+        final String lt = vr.lessThan();
+        if (lt != null) {
+            if (!isUsableVersionBound(lt)) {
+                return null;
+            }
+            final String startIncl = "*".equals(start) ? null : start;
+            final String endExcl = "*".equals(lt) ? null : lt;
+            if (startIncl == null && endExcl == null) {
+                return null;
+            }
+            return new NormalizedCpeMatch(cpeStr, null, startIncl, endExcl, null, null);
+        }
+        final String lte = vr.lessThanOrEqual();
+        if (lte != null) {
+            if (!isUsableVersionBound(lte)) {
+                return null;
+            }
+            final String startIncl = "*".equals(start) ? null : start;
+            final String endIncl = "*".equals(lte) ? null : lte;
+            if (startIncl == null && endIncl == null) {
+                return null;
+            }
+            return new NormalizedCpeMatch(cpeStr, null, startIncl, null, endIncl, null);
+        }
+        return new NormalizedCpeMatch(cpeStr, null, null, null, null, start);
+    }
+
+    private static boolean isUsableVersionBound(@Nullable String value) {
+        if (value == null || value.isBlank()) {
+            return false;
+        }
+        if ("*".equals(value)) {
+            return true;
+        }
+        if (NON_VERSION_TOKENS.contains(value.toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        return value.chars().noneMatch(Character::isWhitespace);
     }
 
     private static boolean isValidCpe(final String cveId, @Nullable String cpeStr) {

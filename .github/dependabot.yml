@@ -15,7 +15,9 @@ updates:
   - package-ecosystem: docker
     commit-message:
       prefix: ""
-    directory: /apiserver/src/main/docker
+    directories:
+      - /apiserver/src/main/docker
+      - /support/bundle/src/main/docker
     schedule:
       interval: weekly
     cooldown:

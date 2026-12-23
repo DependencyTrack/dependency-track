@@ -35,6 +35,10 @@ capabilities of Software Bill of Materials (SBOM).
 Want to kick the tires? Follow the [Quickstart tutorial](https://dependencytrack.github.io/docs/next/tutorials/quickstart/)
 to get a local instance running with Docker Compose in a few minutes.
 
+For demos and integration tests (e.g. with Testcontainers), a single-container
+[bundle image](./support/bundle/README.md) with PostgreSQL, API server, and frontend is available.
+It is **not for production use**.
+
 ## Documentation
 
 User-facing documentation is rendered at <https://dependencytrack.github.io/docs/> and maintained in the [docs](https://github.com/DependencyTrack/docs) repository.

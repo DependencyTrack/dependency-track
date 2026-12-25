@@ -159,7 +159,7 @@ public class TagResource extends AbstractApiResource {
             })
     @PermissionRequired({Permissions.Constants.TAG_MANAGEMENT, Permissions.Constants.TAG_MANAGEMENT_DELETE})
     public Response deleteTags(
-            @Parameter(description = "Names of the tags to delete") @Size(min = 1, max = 100)
+            @Parameter(description = "Names of the tags to delete") @NotNull @Size(min = 1, max = 100)
                     final Set<@NotBlank String> tagNames) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
             qm.deleteTags(tagNames);
@@ -243,6 +243,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of projects to tag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> projectUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -278,6 +279,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of projects to untag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> projectUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -414,6 +416,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of policies to tag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> policyUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -449,6 +452,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of policies to untag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> policyUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -573,6 +577,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of notification rules to tag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> notificationRuleUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -608,6 +613,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of notification rules to untag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> policyUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {
@@ -699,6 +705,7 @@ public class TagResource extends AbstractApiResource {
                             description = "UUIDs of vulnerabilities to untag",
                             required = true,
                             array = @ArraySchema(schema = @Schema(type = "string", format = "uuid")))
+                    @NotNull
                     @Size(min = 1, max = 100)
                     final Set<@ValidUuid String> vulnerabilityUuids) {
         try (final var qm = new QueryManager(getAlpineRequest())) {

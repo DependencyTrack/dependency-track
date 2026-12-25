@@ -354,6 +354,19 @@ class TagResourceTest extends ResourceTest {
     }
 
     @Test
+    void deleteTagsWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.TAG_MANAGEMENT);
+
+        final Response response = jersey.target(V1_TAG)
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(ClientProperties.SUPPRESS_HTTP_COMPLIANCE_VALIDATION, true)
+                .method(HttpMethod.DELETE);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void deleteTagsWhenNotExistsTest() {
         initializeWithPermissions(Permissions.TAG_MANAGEMENT);
 
@@ -755,6 +768,19 @@ class TagResourceTest extends ResourceTest {
     }
 
     @Test
+    void tagProjectsWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/project")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(null);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void tagProjectsWithTagNotExistsTest() {
         initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT);
         final var project = new Project();
@@ -873,6 +899,20 @@ class TagResourceTest extends ResourceTest {
         qm.getPersistenceManager().evictAll();
         assertThat(projectA.getTags()).isEmpty();
         assertThat(projectB.getTags()).isEmpty();
+    }
+
+    @Test
+    void untagProjectsWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.PORTFOLIO_MANAGEMENT);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/project")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(ClientProperties.SUPPRESS_HTTP_COMPLIANCE_VALIDATION, true)
+                .method(HttpMethod.DELETE);
+
+        assertThat(response.getStatus()).isEqualTo(400);
     }
 
     @Test
@@ -1301,6 +1341,19 @@ class TagResourceTest extends ResourceTest {
     }
 
     @Test
+    void tagPoliciesWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.POLICY_MANAGEMENT);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/policy")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(null);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void tagPoliciesWithTagNotExistsTest() {
         initializeWithPermissions(Permissions.POLICY_MANAGEMENT);
 
@@ -1378,6 +1431,20 @@ class TagResourceTest extends ResourceTest {
         qm.getPersistenceManager().evictAll();
         assertThat(policyA.getTags()).isEmpty();
         assertThat(policyB.getTags()).isEmpty();
+    }
+
+    @Test
+    void untagPoliciesWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.POLICY_MANAGEMENT);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/policy")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(ClientProperties.SUPPRESS_HTTP_COMPLIANCE_VALIDATION, true)
+                .method(HttpMethod.DELETE);
+
+        assertThat(response.getStatus()).isEqualTo(400);
     }
 
     @Test
@@ -1847,6 +1914,19 @@ class TagResourceTest extends ResourceTest {
     }
 
     @Test
+    void tagNotificationRulesWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/notificationRule")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .post(null);
+
+        assertThat(response.getStatus()).isEqualTo(400);
+    }
+
+    @Test
     void tagNotificationRulesWithTagNotExistsTest() {
         initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION);
 
@@ -1926,6 +2006,20 @@ class TagResourceTest extends ResourceTest {
         qm.getPersistenceManager().evictAll();
         assertThat(notificationRuleA.getTags()).isEmpty();
         assertThat(notificationRuleB.getTags()).isEmpty();
+    }
+
+    @Test
+    void untagNotificationRulesWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.SYSTEM_CONFIGURATION);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/notificationRule")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(ClientProperties.SUPPRESS_HTTP_COMPLIANCE_VALIDATION, true)
+                .method(HttpMethod.DELETE);
+
+        assertThat(response.getStatus()).isEqualTo(400);
     }
 
     @Test
@@ -2163,6 +2257,20 @@ class TagResourceTest extends ResourceTest {
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(response.getHeaderString(TOTAL_COUNT_HEADER)).isEqualTo("0");
         assertThat(getPlainTextBody(response)).isEqualTo("[]");
+    }
+
+    @Test
+    void untagVulnerabilitiesWithoutRequestBodyTest() {
+        initializeWithPermissions(Permissions.VULNERABILITY_MANAGEMENT);
+        qm.createTag("foo");
+
+        final Response response = jersey.target(V1_TAG + "/foo/vulnerability")
+                .request()
+                .header(X_API_KEY, apiKey)
+                .property(ClientProperties.SUPPRESS_HTTP_COMPLIANCE_VALIDATION, true)
+                .method(HttpMethod.DELETE);
+
+        assertThat(response.getStatus()).isEqualTo(400);
     }
 
     @Test

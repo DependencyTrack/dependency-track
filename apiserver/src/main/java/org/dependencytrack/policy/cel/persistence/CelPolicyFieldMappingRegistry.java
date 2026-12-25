@@ -36,6 +36,7 @@ public final class CelPolicyFieldMappingRegistry {
             new FieldMapping("classifier", "c.\"CLASSIFIER\""),
             new FieldMapping("cpe", "c.\"CPE\""),
             new FieldMapping("purl", "c.\"PURL\""),
+            new FieldMapping("purl_object", "c.\"PURL\""),
             new FieldMapping("swid_tag_id", "c.\"SWIDTAGID\""),
             new FieldMapping("is_internal", "c.\"INTERNAL\""),
             new FieldMapping("md5", "c.\"MD5\""),

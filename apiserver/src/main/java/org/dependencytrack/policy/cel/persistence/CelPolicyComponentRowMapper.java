@@ -18,6 +18,7 @@
  */
 package org.dependencytrack.policy.cel.persistence;
 
+import org.dependencytrack.model.mapping.PolicyProtoMapper;
 import org.dependencytrack.persistence.jdbi.mapping.OptionalColumnRowMapper;
 import org.dependencytrack.persistence.jdbi.mapping.RowMapperUtil;
 import org.dependencytrack.proto.policy.v1.Component;
@@ -41,6 +42,11 @@ public final class CelPolicyComponentRowMapper implements OptionalColumnRowMappe
         columns.maybeSet(rs, "classifier", ResultSet::getString, builder::setClassifier);
         columns.maybeSet(rs, "cpe", ResultSet::getString, builder::setCpe);
         columns.maybeSet(rs, "purl", ResultSet::getString, builder::setPurl);
+        columns.maybeSet(
+                rs,
+                "purl_object",
+                ResultSet::getString,
+                purl -> PolicyProtoMapper.mapPurlToProto(purl).ifPresent(builder::setPurlObject));
         columns.maybeSet(rs, "swid_tag_id", ResultSet::getString, builder::setSwidTagId);
         columns.maybeSet(rs, "is_internal", ResultSet::getBoolean, builder::setIsInternal);
         columns.maybeSet(rs, "md5", ResultSet::getString, builder::setMd5);

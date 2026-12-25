@@ -59,6 +59,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import java.math.BigDecimal;
@@ -3084,6 +3085,62 @@ class CelPolicyEngineTest extends PersistenceCapableTest {
                 project.properties.size() == 2
                 """,
                 PolicyViolation.Type.OPERATIONAL);
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+        assertThat(qm.getAllPolicyViolations(component)).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+                    pkg:deb/debian/curl@7.88.1?arch=amd64&distro=debian-12 | component.purl_object.type == "deb" && component.purl_object.namespace == "debian" && component.purl_object.name == "curl" && component.purl_object.version == "7.88.1" && component.purl_object.qualifiers["distro"] == "debian-12" | true
+                    pkg:deb/debian/curl@7.88.1?arch=amd64                                  | component.purl_object.type == "deb" && !("distro" in component.purl_object.qualifiers)                                                                                                                                                                                              | true
+                    pkg:deb/debian/curl@7.88.1?adistro=foo                                 | component.purl_object.type == "deb" && !("distro" in component.purl_object.qualifiers)                                                                                                                                                                                              | true
+                    pkg:generic/foo@1.0?checksum=sha1:aaa,sha256:bbb                       | component.purl_object.checksums == ["sha1:aaa", "sha256:bbb"] && !("checksum" in component.purl_object.qualifiers)                                                                                                                                                                                                   | true
+                    pkg:generic/foo@1.0?vcs_url=a,b                                        | component.purl_object.qualifiers["vcs_url"] == "a,b"                                                                                                                                                                                                                       | true
+                    pkg:npm/%40acme/foo@1.0#lib/index.js                                   | component.purl_object.namespace == "@acme" && component.purl_object.subpath == "lib/index.js"                                                                                                                                                                                       | true
+                    pkg:npm/foo                                                            | has(component.purl_object) && !has(component.purl_object.version) && size(component.purl_object.qualifiers) == 0                                                                                                                                                                    | true
+                    """)
+    void shouldEvaluatePurlObject(String purl, String expression, boolean expectViolation) throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                expression,
+                PolicyViolation.Type.OPERATIONAL);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        component.setPurl(new PackageURL(purl));
+        qm.persist(component);
+
+        new CelPolicyEngine().evaluateProject(project.getUuid());
+        assertThat(qm.getAllPolicyViolations(component)).hasSize(expectViolation ? 1 : 0);
+    }
+
+    @Test
+    void shouldNotSetPurlObjectWhenComponentHasNoPurl() throws Exception {
+        final var policy = qm.createPolicy("policy", Policy.Operator.ANY, Policy.ViolationState.FAIL);
+        qm.createPolicyCondition(
+                policy,
+                PolicyCondition.Subject.EXPRESSION,
+                PolicyCondition.Operator.MATCHES,
+                "!has(component.purl_object)",
+                PolicyViolation.Type.OPERATIONAL);
+
+        final var project = new Project();
+        project.setName("acme-app");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("acme-lib");
+        qm.persist(component);
 
         new CelPolicyEngine().evaluateProject(project.getUuid());
         assertThat(qm.getAllPolicyViolations(component)).hasSize(1);

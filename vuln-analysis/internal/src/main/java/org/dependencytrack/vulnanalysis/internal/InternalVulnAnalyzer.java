@@ -23,6 +23,7 @@ import com.github.packageurl.PackageURL;
 import io.github.nscuro.versatile.Comparator;
 import io.github.nscuro.versatile.Vers;
 import io.github.nscuro.versatile.VersException;
+import io.github.nscuro.versatile.VersionFactory;
 import io.github.nscuro.versatile.spi.InvalidVersionException;
 import io.github.nscuro.versatile.version.KnownVersioningSchemes;
 import org.cyclonedx.proto.v1_7.Bom;
@@ -456,7 +457,7 @@ final class InternalVulnAnalyzer implements VulnAnalyzer {
 
     private boolean compareWithVers(MatchingCriteria criteria, String targetVersion, String versioningScheme) {
         try {
-            return buildVers(criteria, versioningScheme).contains(targetVersion);
+            return rangeContains(criteria, targetVersion, versioningScheme);
         } catch (VersException | InvalidVersionException e) {
             // It's always possible that versatile has a bug, or that components / vulnerabilities
             // do not strictly follow versioning schemes. Fall back to the generic scheme to
@@ -470,7 +471,7 @@ final class InternalVulnAnalyzer implements VulnAnalyzer {
                         e.getMessage(),
                         SCHEME_GENERIC);
                 try {
-                    return buildVers(criteria, SCHEME_GENERIC).contains(targetVersion);
+                    return rangeContains(criteria, targetVersion, SCHEME_GENERIC);
                 } catch (VersException | InvalidVersionException e2) {
                     LOGGER.warn(
                             "Failed to compare {} against {} with fallback: {}",
@@ -484,6 +485,41 @@ final class InternalVulnAnalyzer implements VulnAnalyzer {
 
             return false;
         }
+    }
+
+    private static boolean rangeContains(MatchingCriteria criteria, String targetVersion, String versioningScheme) {
+        // Vers sorts constraints by version, which would turn a range like
+        // ">=2|<1" into the union "<1|>=2". Such a range must match nothing instead.
+        if (hasInvertedBounds(criteria, versioningScheme)) {
+            return false;
+        }
+
+        return buildVers(criteria, versioningScheme).contains(targetVersion);
+    }
+
+    private static boolean hasInvertedBounds(MatchingCriteria criteria, String versioningScheme) {
+        for (final String lower :
+                new @Nullable String[] {criteria.versionStartIncluding(), criteria.versionStartExcluding()}) {
+            // An effectively zero lower bound is no bound at all, see buildVers.
+            if (lower == null
+                    || lower.isEmpty()
+                    || EFFECTIVELY_ZERO_PATTERN.matcher(lower).matches()) {
+                continue;
+            }
+
+            for (final String upper :
+                    new @Nullable String[] {criteria.versionEndExcluding(), criteria.versionEndIncluding()}) {
+                if (upper != null
+                        && !upper.isEmpty()
+                        && VersionFactory.forScheme(versioningScheme, lower)
+                                        .compareTo(VersionFactory.forScheme(versioningScheme, upper))
+                                > 0) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static Vers buildVers(MatchingCriteria criteria, String versioningScheme) {

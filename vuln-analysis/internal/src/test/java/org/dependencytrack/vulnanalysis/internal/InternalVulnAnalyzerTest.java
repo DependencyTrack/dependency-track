@@ -1475,7 +1475,14 @@ class InternalVulnAnalyzerTest {
                             "pkg:nuget/Microsoft.OpenAPI",
                             withRange().havingStartIncluding("2.0.0-preview11").havingEndExcluding("2.7.5"),
                             MATCHES,
-                            "pkg:nuget/Microsoft.OpenApi@2.0.0"));
+                            "pkg:nuget/Microsoft.OpenApi@2.0.0"),
+                    // Lower bound greater than upper bound matches nothing.
+                    // https://github.com/DependencyTrack/dependency-track/issues/8297
+                    Arguments.of(
+                            "pkg:nuget/System.IO.Packaging",
+                            withRange().havingStartIncluding("11.0").havingEndExcluding("11.0.0-rc.2"),
+                            DOES_NOT_MATCH,
+                            "pkg:nuget/System.IO.Packaging@10.0.15"));
         }
 
         @ParameterizedTest(name = "[{index}] expect={2} src={0} range={1} target={3}")

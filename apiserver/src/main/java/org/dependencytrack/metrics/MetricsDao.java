@@ -106,8 +106,6 @@ public interface MetricsDao extends SqlObject {
                   INNER JOIN "PROJECTMETRICS" pm
                      ON pm."PROJECT_ID" = projects_in_scope."ID"
                   WHERE pm."LAST_OCCURRENCE" < (date_range.metrics_date + INTERVAL '1 day') AT TIME ZONE 'UTC'
-                    -- Consider data from previous day in case we don't have any for today.
-                    AND pm."LAST_OCCURRENCE" >= (date_range.metrics_date - INTERVAL '1 day') AT TIME ZONE 'UTC'
                   ORDER BY pm."PROJECT_ID", pm."LAST_OCCURRENCE" DESC
                ) AS latest_metrics ON TRUE
             ),
@@ -356,7 +354,6 @@ public interface MetricsDao extends SqlObject {
                    INNER JOIN "PROJECTMETRICS" pm
                       ON pm."PROJECT_ID" = leaf_descendants."ID"
                    WHERE pm."LAST_OCCURRENCE" < (date_range.metrics_date + INTERVAL '1 day') AT TIME ZONE 'UTC'
-                     AND pm."LAST_OCCURRENCE" >= (date_range.metrics_date - INTERVAL '1 day') AT TIME ZONE 'UTC'
                    ORDER BY pm."PROJECT_ID", pm."LAST_OCCURRENCE" DESC
                 ) AS latest_metrics ON TRUE
             ),

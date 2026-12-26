@@ -146,6 +146,35 @@ public class MetricsDaoTest extends PersistenceCapableTest {
     }
 
     @Test
+    public void testGetPortfolioMetricsForDaysWithOlderProjectMetrics() {
+        final var project = qm.createProject("acme-app", null, "1.0.0", null, null, null, null, false);
+
+        final LocalDate metricsDate = LocalDate.now(ZoneOffset.UTC).minusDays(6);
+        final Instant occurrence = metricsDate.atTime(12, 0).toInstant(ZoneOffset.UTC);
+
+        metricsTestDao.createPartitionForDaysAgo("PROJECTMETRICS", 6);
+
+        final var metrics = new ProjectMetrics();
+        metrics.setProjectId(project.getId());
+        metrics.setVulnerabilities(7);
+        metrics.setFirstOccurrence(Date.from(occurrence));
+        metrics.setLastOccurrence(Date.from(occurrence));
+        metricsTestDao.createProjectMetrics(metrics);
+
+        try (final var handle = openJdbiHandle()) {
+            handle.useTransaction(tx -> tx.attach(MetricsDao.class).refreshGlobalPortfolioMetrics());
+            handle.addCustomizer(new ApiRequestStatementCustomizer());
+
+            final var portfolioMetrics = handle.attach(MetricsDao.class).getPortfolioMetricsForDays(7);
+
+            assertThat(portfolioMetrics).hasSize(7);
+            assertThat(portfolioMetrics)
+                    .extracting(metric -> metric.getVulnerabilities())
+                    .containsExactly(7, 7, 7, 7, 7, 7, 7);
+        }
+    }
+
+    @Test
     public void testCreateMetricsPartitions() {
         metricsDao.createMetricsPartitions();
 

@@ -514,11 +514,14 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
 
     private static @Nullable String processDependencyGraph(ConsumedBom bom) {
         for (final Component component : bom.components()) {
-            // Merges the edges of every BOM ref that was de-duplicated into this component.
-            final Set<String> sourceBomRefs = bom.bomRefsByIdentity()
-                    .getOrDefault(new ComponentIdentity(component, /* excludeUuid */ true), Set.of());
+            // Use only this component's own BOM ref as the source of dependency edges.
+            // Merging the edges of every BOM ref de-duplicated into this component
+            // creates phantom cross-application dependency paths (see #8282).
             component.setDirectDependencies(
-                    resolveDependencies(sourceBomRefs, bom.dependencyGraph(), bom.identitiesByBomRef()));
+                    resolveDependencies(
+                            List.of(component.getBomRef()),
+                            bom.dependencyGraph(),
+                            bom.identitiesByBomRef()));
         }
 
         if (bom.project() == null) {
@@ -887,3 +890,4 @@ public final class ImportBomActivity implements Activity<ImportBomArg, Void> {
         }
     }
 }
+

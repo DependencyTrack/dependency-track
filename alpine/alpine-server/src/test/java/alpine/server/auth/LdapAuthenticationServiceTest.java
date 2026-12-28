@@ -31,7 +31,9 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.ldap.LLdapContainer;
 
+import javax.jdo.Query;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -187,6 +189,36 @@ class LdapAuthenticationServiceTest {
     }
 
     @Test
+    void shouldNotRewriteTeamMembershipWhenUserIsInOnlySomeOfTheMappedGroups() throws Exception {
+        final String adminGroupDn = "cn=lldap_admin,ou=groups,dc=example,dc=com";
+        final String absentGroupDn = "cn=other-group,ou=groups,dc=example,dc=com";
+
+        try (final var qm = new AlpineQueryManager()) {
+            final Team team = qm.createTeam("admins");
+            qm.createMappedLdapGroup(team, adminGroupDn);
+            qm.createMappedLdapGroup(team, absentGroupDn);
+
+            final var existing = new LdapUser();
+            existing.setUsername(ADMIN_USERNAME);
+            existing.setDN(ADMIN_DN);
+            qm.persist(existing);
+            qm.addUserToTeam(existing, team);
+        }
+
+        final List<String> membershipRowVersions = getMembershipRowVersions();
+        assertThat(membershipRowVersions).hasSize(1);
+
+        final Config config = configWith(Map.of(AlpineConfigKeys.LDAP_TEAM_SYNCHRONIZATION, "true"));
+        final var authService = new LdapAuthenticationService(config, ADMIN_USERNAME, ADMIN_PASSWORD);
+
+        final var principal = (LdapUser) authService.authenticate();
+
+        assertThat(principal.getTeams()).extracting(Team::getName).containsExactly("admins");
+        // Concurrent logins fail when they rewrite the same membership.
+        assertThat(getMembershipRowVersions()).isEqualTo(membershipRowVersions);
+    }
+
+    @Test
     void shouldThrowUnmappedAccountWhenProvisioningIsDisabled() {
         final Config config = configWith(Map.of(AlpineConfigKeys.LDAP_USER_PROVISIONING, "false"));
 
@@ -208,6 +240,17 @@ class LdapAuthenticationServiceTest {
                 .isThrownBy(authService::authenticate)
                 .satisfies(e -> assertThat(e.getCauseType())
                         .isEqualTo(AlpineAuthenticationException.CauseType.UNMAPPED_ACCOUNT));
+    }
+
+    private static List<String> getMembershipRowVersions() {
+        try (final var qm = new AlpineQueryManager()) {
+            final Query<?> query = qm.getPersistenceManager().newQuery(Query.SQL, """
+                    SELECT CAST(ut.xmin AS TEXT) AS row_version
+                      FROM "USERS_TEAMS" AS ut
+                     ORDER BY ut."TEAM_ID"
+                    """);
+            return List.copyOf(query.executeResultList(String.class));
+        }
     }
 
     private static Config configWith(Map<String, String> overrides) {

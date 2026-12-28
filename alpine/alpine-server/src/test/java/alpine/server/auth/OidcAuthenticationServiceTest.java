@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockito.Mockito;
 
+import javax.jdo.Query;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -84,6 +85,17 @@ public class OidcAuthenticationServiceTest {
 
     private static Config defaultConfig() {
         return configWith(Map.of());
+    }
+
+    private static List<String> getMembershipRowVersions() {
+        try (final var qm = new AlpineQueryManager()) {
+            final Query<?> query = qm.getPersistenceManager().newQuery(Query.SQL, """
+                    SELECT CAST(ut.xmin AS TEXT) AS row_version
+                      FROM "USERS_TEAMS" AS ut
+                     ORDER BY ut."TEAM_ID"
+                    """);
+            return List.copyOf(query.executeResultList(String.class));
+        }
     }
 
     @Test
@@ -557,6 +569,41 @@ public class OidcAuthenticationServiceTest {
 
         final var authenticatedUser = (OidcUser) authService.authenticate();
         assertThat(authenticatedUser.getTeams()).isNullOrEmpty();
+    }
+
+    @Test
+    public void authenticateShouldNotRewriteTeamMembershipWhenUserIsInOnlySomeOfTheMappedGroups() throws Exception {
+        final Config config = configWith(Map.of(
+                AlpineConfigKeys.OIDC_TEAM_SYNCHRONIZATION, "true",
+                AlpineConfigKeys.OIDC_TEAMS_CLAIM, "groups"));
+
+        try (final var qm = new AlpineQueryManager()) {
+            final Team team = qm.createTeam("teamName");
+            qm.createMappedOidcGroup(team, qm.createOidcGroup("groupName"));
+            qm.createMappedOidcGroup(team, qm.createOidcGroup("otherGroupName"));
+
+            final var existingUser = new OidcUser();
+            existingUser.setUsername("username");
+            existingUser.setSubjectIdentifier("subject");
+            qm.persist(existingUser);
+            qm.addUserToTeam(existingUser, team);
+        }
+
+        final List<String> membershipRowVersions = getMembershipRowVersions();
+        assertThat(membershipRowVersions).hasSize(1);
+
+        final var profile = new OidcProfile();
+        profile.setSubject("subject");
+        profile.setUsername("username");
+        profile.setGroups(List.of("groupName"));
+        when(idTokenAuthenticatorMock.authenticate(eq(ID_TOKEN), any(OidcProfileCreator.class))).thenReturn(profile);
+
+        final var authService = new OidcAuthenticationService(config, oidcConfigurationMock, idTokenAuthenticatorMock, null, ID_TOKEN, null);
+
+        final var authenticatedUser = (OidcUser) authService.authenticate();
+        assertThat(authenticatedUser.getTeams()).extracting(Team::getName).containsExactly("teamName");
+        // Concurrent logins fail when they rewrite the same membership.
+        assertThat(getMembershipRowVersions()).isEqualTo(membershipRowVersions);
     }
 
     @Test

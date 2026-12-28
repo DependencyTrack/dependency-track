@@ -328,16 +328,10 @@ public class AlpineQueryManager extends AbstractAlpineQueryManager {
             if (user.getTeams() != null) {
                 for (final Team team : user.getTeams()) {
                     LOGGER.debug("{} is a member of team: {}", user.getUsername(), team.getName());
-                    if (team.getMappedOidcGroups() != null && !team.getMappedOidcGroups().isEmpty()) {
-                        for (final MappedOidcGroup mappedOidcGroup : team.getMappedOidcGroups()) {
-                            LOGGER.debug("{} is mapped to team: {}", mappedOidcGroup.getGroup().getName(), team.getName());
-                            if (!groupNames.contains(mappedOidcGroup.getGroup().getName())) {
-                                LOGGER.debug("{} is not identified in the List of groups specified. Queuing removal of membership for user {}", mappedOidcGroup.getGroup().getName(), user.getUsername());
-                                removeThese.add(team);
-                            }
-                        }
-                    } else {
-                        LOGGER.debug("{} does not have any mapped OpenID Connect groups. Queuing removal of {} from team: {}", team.getName(), user.getUsername(), team.getName());
+                    final List<MappedOidcGroup> mappedGroups = team.getMappedOidcGroups();
+                    if (mappedGroups == null
+                            || mappedGroups.stream().noneMatch(mapped -> groupNames.contains(mapped.getGroup().getName()))) {
+                        LOGGER.debug("{} is not a member of any OpenID Connect group mapped to team: {}. Queuing removal", user.getUsername(), team.getName());
                         removeThese.add(team);
                     }
                 }
@@ -462,16 +456,12 @@ public class AlpineQueryManager extends AbstractAlpineQueryManager {
             if (user.getTeams() != null) {
                 for (final Team team : user.getTeams()) {
                     LOGGER.debug("{} is a member of team: {}", user.getUsername(), team.getName());
-                    if (team.getMappedLdapGroups() != null) {
-                        for (final MappedLdapGroup mappedLdapGroup : team.getMappedLdapGroups()) {
-                            LOGGER.debug("{} is mapped to team: {}", mappedLdapGroup.getDn(), team.getName());
-                            if (!groupDNs.contains(mappedLdapGroup.getDn())) {
-                                LOGGER.debug("{} is not identified in the List of group DNs specified. Queuing removal of membership for user {}", mappedLdapGroup.getDn(), user.getUsername());
-                                removeThese.add(team);
-                            }
-                        }
-                    } else {
-                        LOGGER.debug("{} does not have any mapped LDAP groups. Queuing removal of {} from team: {}", team.getName(), user.getUsername(), team.getName());
+                    // Unlike for OpenID Connect, an empty list of mapped groups does not cause removal.
+                    final List<MappedLdapGroup> mappedGroups = team.getMappedLdapGroups();
+                    if (mappedGroups == null
+                            || (!mappedGroups.isEmpty()
+                            && mappedGroups.stream().noneMatch(mapped -> groupDNs.contains(mapped.getDn())))) {
+                        LOGGER.debug("{} is not a member of any LDAP group mapped to team: {}. Queuing removal", user.getUsername(), team.getName());
                         removeThese.add(team);
                     }
                 }

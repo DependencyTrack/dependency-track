@@ -3196,6 +3196,129 @@ class ImportBomActivityTest extends PersistenceCapableTest {
     public record BomRow(
             String bomFormat, String specVersion, Integer bomVersion, String serialNumber, Date generated) {}
 
+
+    @Test
+    void shouldNotMergeDirectDependenciesFromIdentitySharedComponents() throws Exception {
+        final var license = new License();
+        license.setLicenseId("MIT");
+        license.setName("MIT License");
+        qm.persist(license);
+
+        final Project project = qm.createProject("acme-app", null, "1.0", null, null, null, null, false);
+
+        // Hierarchical BOM with two applications sharing the same component identity
+        // ("Microsoft.IdentityModel.Tokens 8.16.0") but depending on different versions
+        // of System.Text.Json. Each application component must keep its own direct
+        // dependencies; identity-shared components must NOT have their edges merged.
+        final byte[] bomBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.5",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "name": "acme-app",
+                      "version": "1.0",
+                      "bom-ref": "acme-app",
+                      "components": [
+                        {
+                          "type": "application",
+                          "name": "App A",
+                          "version": "1.0",
+                          "bom-ref": "app-a",
+                          "components": [
+                            {
+                              "type": "library",
+                              "name": "Microsoft.IdentityModel.Tokens",
+                              "version": "8.16.0",
+                              "purl": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.16.0",
+                              "bom-ref": "lib-identity-tokens",
+                              "components": [
+                                {
+                                  "type": "library",
+                                  "name": "System.Text.Json",
+                                  "version": "10.0.3",
+                                  "purl": "pkg:nuget/System.Text.Json@10.0.3",
+                                  "bom-ref": "lib-stj-10-0-3"
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "type": "application",
+                          "name": "App B",
+                          "version": "1.0",
+                          "bom-ref": "app-b",
+                          "components": [
+                            {
+                              "type": "library",
+                              "name": "Microsoft.IdentityModel.Tokens",
+                              "version": "8.16.0",
+                              "purl": "pkg:nuget/Microsoft.IdentityModel.Tokens@8.16.0",
+                              "bom-ref": "lib-identity-tokens-b",
+                              "components": [
+                                {
+                                  "type": "library",
+                                  "name": "System.Text.Json",
+                                  "version": "10.0.16",
+                                  "purl": "pkg:nuget/System.Text.Json@10.0.16",
+                                  "bom-ref": "lib-stj-10-0-16"
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "dependencies": [
+                    {
+                      "ref": "acme-app",
+                      "dependsOn": ["app-a", "app-b"]
+                    },
+                    {
+                      "ref": "app-a",
+                      "dependsOn": ["lib-identity-tokens"]
+                    },
+                    {
+                      "ref": "lib-identity-tokens",
+                      "dependsOn": ["lib-stj-10-0-3"]
+                    },
+                    {
+                      "ref": "app-b",
+                      "dependsOn": ["lib-identity-tokens-b"]
+                    },
+                    {
+                      "ref": "lib-identity-tokens-b",
+                      "dependsOn": ["lib-stj-10-0-16"]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+
+        activity.execute(ctxMock, buildArg(project, storeBomFile(bomBytes), UUID.randomUUID()));
+        assertBomProcessedNotification();
+
+        qm.getPersistenceManager().evictAll();
+
+        // Microsoft.IdentityModel.Tokens is de-duplicated into a single component.
+        // It must retain only the direct dependencies of its OWN bom-ref
+        // (lib-identity-tokens -> lib-stj-10-0-3), NOT merge App B's edges.
+        final var tokens = qm.getAllComponents(project).stream()
+                .filter(c -> c.getName().equals("Microsoft.IdentityModel.Tokens"))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Microsoft.IdentityModel.Tokens not found"));
+        final var directDependencies = Json.createReader(new StringReader(tokens.getDirectDependencies())).readArray();
+        final List<String> directDependencyVersions = directDependencies.stream()
+                .map(value -> ((JsonObject) value).getString("uuid"))
+                .map(uuid -> qm.getObjectByUuid(Component.class, UUID.fromString(uuid)).getVersion())
+                .toList();
+        assertThat(directDependencyVersions)
+                .containsExactlyInAnyOrder("10.0.3");
+    }
+
     private static List<BomRow> getBoms(Project project) {
         return withJdbiHandle(handle -> handle.createQuery("""
                         SELECT "BOM_FORMAT"
@@ -3211,3 +3334,5 @@ class ImportBomActivityTest extends PersistenceCapableTest {
                 .list());
     }
 }
+
+

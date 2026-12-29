@@ -98,6 +98,8 @@ public class TrivyAnalysisTask extends BaseComponentAnalyzerTask implements Subs
 
     private static final Logger LOGGER = Logger.getLogger(TrivyAnalysisTask.class);
     private static final String TOKEN_HEADER = "Trivy-Token";
+    private static final Map<String, String> PURL_DISTRO_FAMILY_BY_OS_FAMILY = Map.of(
+            "suse linux enterprise server", "sles");
     private static final Retry RETRY;
 
     static {
@@ -209,8 +211,16 @@ public class TrivyAnalysisTask extends BaseComponentAnalyzerTask implements Subs
         for (final Component component : components) {
             if (component.getClassifier() == Classifier.OPERATING_SYSTEM) {
                 LOGGER.debug("add operative system %s".formatted(component.toString()));
-                var key = "%s-%s".formatted(component.getName(), component.getVersion());
-                os.put(key, OS.newBuilder().setFamily(component.getName()).setName(component.getVersion()).build());
+                final OS osInfo = OS.newBuilder().setFamily(component.getName()).setName(component.getVersion()).build();
+                os.put("%s-%s".formatted(component.getName(), component.getVersion()), osInfo);
+
+                // Trivy (up to v0.55) names the SLES operating system component "suse linux enterprise server",
+                // but uses "sles" in the distro qualifier of the PURLs of its packages.
+                // Register the operating system under that name as well so it's matched to its packages.
+                final String purlDistroFamily = PURL_DISTRO_FAMILY_BY_OS_FAMILY.get(component.getName());
+                if (purlDistroFamily != null) {
+                    os.putIfAbsent("%s-%s".formatted(purlDistroFamily, component.getVersion()), osInfo);
+                }
             } else if (component.getPurl() != null) {
                 var appType = PurlType.getApp(component.getPurl().getType());
 

@@ -37,6 +37,9 @@ import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao.AnalysisTrail;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
@@ -46,6 +49,7 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.dependencytrack.persistence.jdbi.JdbiFactory.useJdbiTransaction;
@@ -237,8 +241,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
                     "component": {
                       "type": "application",
                       "bom-ref": "project",
-                      "name": "Acme Example",
-                      "version": "1.0"
+                      "name": "acme-app"
                     }
                   },
                   "vulnerabilities": [
@@ -321,6 +324,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldApplyAnalysisWhenSourceNameIsNotADependencyTrackSourceName() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -378,6 +382,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldApplyAnalysisWhenSourceIsAbsent() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -432,6 +437,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldApplyAnalysisWhenSourceIsKnownButNotTheOneHoldingTheVulnerability() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -487,6 +493,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldUseSourceToDisambiguateVulnerabilityIdSharedByMultipleSources() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -545,6 +552,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldSkipWhenSourcelessVulnerabilityIdIsAmbiguous() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -607,6 +615,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
     public void shouldSkipUnresolvableRefWhenSourceIsAbsent() throws ParseException {
         final var project = new Project();
         project.setName("acme-app");
+        project.setVersion("1.0.0");
         qm.persist(project);
 
         final var component = new Component();
@@ -655,6 +664,368 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
         assertThat(getAnalysis(component, vuln)).isNull();
     }
 
+    @ParameterizedTest
+    @MethodSource("mismatchedRoots")
+    void shouldSkipProjectScopedAnalysisWhenDeclaredRootDoesNotDescribeProject(
+            final String declaredRoot, final String describedRoot) throws ParseException {
+        final var project = new Project();
+        project.setName("shop-api");
+        project.setVersion("1.4.2");
+        project.setPurl("pkg:generic/shop-api@1.4.2");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": %s
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "root" }]
+                    }
+                  ]
+                }
+                """.formatted(declaredRoot).getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        final AnalysisTrail analysis = getAnalysis(component, vuln);
+        assertThat(analysis).isNotNull();
+        assertThat(analysis.state()).isEqualTo(AnalysisState.NOT_SET);
+        assertThat(analysis.suppressed()).isFalse();
+        assertThat(analysis.comments()).singleElement().satisfies(comment -> {
+            assertThat(comment.commenter()).isEqualTo("CycloneDX VEX");
+            assertThat(comment.comment())
+                    .isEqualTo("Skipped CycloneDX VEX document (version 1): "
+                            + "its root component (metadata.component) " + describedRoot
+                            + " does not describe the project");
+        });
+    }
+
+    private static Stream<Arguments> mismatchedRoots() {
+        return Stream.of(
+                // A different product.
+                Arguments.of(
+                        "{ \"type\": \"application\", \"bom-ref\": \"root\", \"name\": \"unrelated-product\", \"version\": \"9.9\" }",
+                        "unrelated-product 9.9"),
+                // Another version of the project.
+                Arguments.of(
+                        "{ \"type\": \"application\", \"bom-ref\": \"root\", \"name\": \"shop-api\", \"version\": \"0.9.0\" }",
+                        "shop-api 0.9.0"),
+                // Same name and version, but the purl says otherwise.
+                Arguments.of(
+                        "{ \"type\": \"application\", \"bom-ref\": \"root\", \"name\": \"shop-api\", \"version\": \"1.4.2\", \"purl\": \"pkg:maven/com.example/shop-api@1.4.2\" }",
+                        "shop-api 1.4.2 (pkg:maven/com.example/shop-api@1.4.2)"));
+    }
+
+    @Test
+    void shouldApplyProjectScopedAnalysisWhenDeclaredRootMatchesProjectPurl() throws ParseException {
+        final var project = new Project();
+        project.setName("Shop API");
+        project.setVersion("1.4.2");
+        project.setPurl("pkg:generic/shop-api@1.4.2");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "bom-ref": "root",
+                      "name": "shop-api",
+                      "version": "1.4.2",
+                      "purl": "pkg:generic/shop-api@1.4.2"
+                    }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "root" }]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln))
+                .extracting(AnalysisTrail::state)
+                .isEqualTo(AnalysisState.NOT_AFFECTED);
+    }
+
+    @Test
+    void shouldApplyProjectScopedAnalysisWhenDeclaredRootVersionIsTheSnapshotPlaceholder() throws ParseException {
+        final var project = new Project();
+        project.setName("shop-api");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "bom-ref": "root",
+                      "name": "shop-api",
+                      "version": "SNAPSHOT"
+                    }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "root" }]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln))
+                .extracting(AnalysisTrail::state)
+                .isEqualTo(AnalysisState.NOT_AFFECTED);
+    }
+
+    @Test
+    void shouldApplyComponentScopedAnalysisWhenDeclaredRootDoesNotDescribeProject() throws ParseException {
+        final var project = new Project();
+        project.setName("shop-api");
+        project.setVersion("1.4.2");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "bom-ref": "root",
+                      "name": "unrelated-product",
+                      "version": "9.9"
+                    }
+                  },
+                  "components": [
+                    {
+                      "type": "library",
+                      "bom-ref": "log4j",
+                      "name": "log4j-core",
+                      "version": "2.14.1"
+                    }
+                  ],
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "log4j" }]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln))
+                .extracting(AnalysisTrail::state)
+                .isEqualTo(AnalysisState.NOT_AFFECTED);
+    }
+
+    @Test
+    void shouldApplyProjectScopedAnalysisWhenDeclaredRootNameContainsProjectVersionAsTag() throws ParseException {
+        final var project = new Project();
+        project.setName("prom/prometheus");
+        project.setVersion("v3.8.1");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "bom-ref": "root",
+                      "name": "prom/prometheus:v3.8.1"
+                    }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "root" }]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln))
+                .extracting(AnalysisTrail::state)
+                .isEqualTo(AnalysisState.NOT_AFFECTED);
+    }
+
+    @Test
+    void shouldNotRepeatSkippedDocumentCommentWhenVexIsUploadedAgain() throws ParseException {
+        final var project = new Project();
+        project.setName("shop-api");
+        project.setVersion("1.4.2");
+        qm.persist(project);
+
+        final var component = new Component();
+        component.setProject(project);
+        component.setName("log4j-core");
+        component.setVersion("2.14.1");
+        qm.persist(component);
+
+        final var vuln = new Vulnerability();
+        vuln.setVulnId("CVE-2099-0001");
+        vuln.setSource(Vulnerability.Source.NVD);
+        vuln.setSeverity(Severity.HIGH);
+        qm.persist(vuln);
+        qm.addVulnerability(vuln, component, "none");
+
+        final byte[] vexBytes = /* language=JSON */ """
+                {
+                  "bomFormat": "CycloneDX",
+                  "specVersion": "1.6",
+                  "version": 1,
+                  "metadata": {
+                    "component": {
+                      "type": "application",
+                      "bom-ref": "root",
+                      "name": "unrelated-product",
+                      "version": "9.9"
+                    }
+                  },
+                  "vulnerabilities": [
+                    {
+                      "id": "CVE-2099-0001",
+                      "source": { "name": "NVD" },
+                      "analysis": {
+                        "state": "not_affected",
+                        "justification": "code_not_reachable"
+                      },
+                      "affects": [{ "ref": "root" }]
+                    }
+                  ]
+                }
+                """.getBytes(StandardCharsets.UTF_8);
+        final var vex = BomParserFactory.createParser(vexBytes).parse(vexBytes);
+
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+        qm.runInTransaction(() -> vexImporter.applyVex(qm, vex, project));
+
+        assertThat(getAnalysis(component, vuln).comments())
+                .extracting(AnalysisTrail.Comment::comment)
+                .filteredOn(comment -> comment.startsWith("Skipped CycloneDX VEX document"))
+                .hasSize(1);
+    }
+
     private static final String OWASP_VECTOR =
             "OWASP/SL:1/M:1/O:0/S:2/ED:1/EE:1/A:1/ID:1/LC:2/LI:1/LAV:1/LAC:1/FD:1/RD:1/NC:2/PV:3";
 
@@ -685,7 +1056,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
                   "specVersion": "1.4",
                   "version": 1,
                   "metadata": {
-                    "component": { "type": "application", "bom-ref": "project", "name": "Acme Example", "version": "1.0" }
+                    "component": { "type": "application", "bom-ref": "project", "name": "acme-app" }
                   },
                   "vulnerabilities": [
                     {
@@ -741,7 +1112,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
                   "specVersion": "1.4",
                   "version": 1,
                   "metadata": {
-                    "component": { "type": "application", "bom-ref": "project", "name": "Acme Example", "version": "1.0" }
+                    "component": { "type": "application", "bom-ref": "project", "name": "acme-app" }
                   },
                   "vulnerabilities": [
                     {
@@ -794,7 +1165,7 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
                   "specVersion": "1.4",
                   "version": 1,
                   "metadata": {
-                    "component": { "type": "application", "bom-ref": "project", "name": "Acme Example", "version": "1.0" }
+                    "component": { "type": "application", "bom-ref": "project", "name": "acme-app" }
                   },
                   "vulnerabilities": [
                     {
@@ -937,6 +1308,17 @@ public class CycloneDXVexImporterTest extends PersistenceCapableTest {
         assertThat(CycloneDXVexImporter.describeDocument(bom)).isEqualTo("""
                 Applied CycloneDX VEX document urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79 (version 3). \
                 Document authors: Bob <bob@example.com>, carol@example.com, Alice and 2 others""");
+    }
+
+    @Test
+    void shouldDescribeSkippedDocument() {
+        final Bom bom = bomWithAuthors(author("Jane Doe", "jane@example.com"), author("Bob", null));
+
+        assertThat(CycloneDXVexImporter.describeSkippedDocument(bom, "unrelated-product 9.9"))
+                .isEqualTo("""
+                Skipped CycloneDX VEX document urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79 (version 3): \
+                its root component (metadata.component) unrelated-product 9.9 does not describe the project. \
+                Document authors: Jane Doe <jane@example.com>, Bob""");
     }
 
     @Test

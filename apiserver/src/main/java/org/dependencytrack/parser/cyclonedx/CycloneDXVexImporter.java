@@ -18,6 +18,7 @@
  */
 package org.dependencytrack.parser.cyclonedx;
 
+import com.github.packageurl.PackageURL;
 import org.cyclonedx.model.Bom;
 import org.cyclonedx.model.OrganizationalContact;
 import org.cyclonedx.util.BomLink;
@@ -32,6 +33,7 @@ import org.dependencytrack.parser.cyclonedx.util.ModelConverter;
 import org.dependencytrack.persistence.QueryManager;
 import org.dependencytrack.persistence.command.MakeAnalysisCommand;
 import org.dependencytrack.persistence.jdbi.FindingAnalysisDao;
+import org.dependencytrack.util.PurlUtil;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +44,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import static org.apache.commons.lang3.StringUtils.abbreviate;
@@ -94,6 +97,15 @@ public class CycloneDXVexImporter {
         final String documentComment = describeDocument(bom);
         final Map<String, BomRefTarget> targetByBomRef = indexComponents(bom);
         final Map<String, List<Component>> componentsByBomRef = new HashMap<>();
+        // Root-scoped analyses apply to the whole project, so only accept them
+        // from documents whose declared root actually describes the project.
+        final org.cyclonedx.model.Component declaredRoot =
+                bom.getMetadata() != null ? bom.getMetadata().getComponent() : null;
+        final String mismatchedRoot = declaredRoot != null && !describesProject(declaredRoot, project)
+                ? describeComponent(declaredRoot)
+                : null;
+        final String skippedComment = mismatchedRoot != null ? describeSkippedDocument(bom, mismatchedRoot) : null;
+        boolean rootMismatchWarned = false;
 
         for (final org.cyclonedx.model.vulnerability.Vulnerability vexVuln : vexVulns) {
             final Vulnerability dtVuln = resolveVulnerability(qm, vexVuln);
@@ -109,6 +121,24 @@ public class CycloneDXVexImporter {
 
                 final boolean isProjectScoped = (target != null && target.isMetadataComponent())
                         || (target == null && affectedBomRef != null && BomLink.isBomLink(affectedBomRef));
+
+                if (isProjectScoped && mismatchedRoot != null) {
+                    if (!rootMismatchWarned) {
+                        LOGGER.warn("""
+                                The VEX document declares {} as its root component (metadata.component), \
+                                which does not match the project {}. \
+                                Analyses affecting the root component are skipped\
+                                """, mismatchedRoot, project);
+                        rootMismatchWarned = true;
+                    }
+                    if (vulnerableComponents == null) {
+                        vulnerableComponents = qm.getAllVulnerableComponents(project, dtVuln);
+                    }
+                    for (final Component component : vulnerableComponents) {
+                        recordSkippedAnalysis(qm, component, dtVuln, skippedComment);
+                    }
+                    continue;
+                }
 
                 if (isProjectScoped) {
                     if (vulnerableComponents == null) {
@@ -215,6 +245,83 @@ public class CycloneDXVexImporter {
         return applicableVulns;
     }
 
+    /// Determines whether the root component declared by a VEX document describes the given project.
+    ///
+    /// The declared component is compared by purl when both declare one with a version,
+    /// otherwise by name, version, and the group it declares.
+    static boolean describesProject(final org.cyclonedx.model.Component declaredRoot, final Project project) {
+        final PackageURL declaredPurl = PurlUtil.silentPurl(trimToNull(declaredRoot.getPurl()));
+        final PackageURL projectPurl = project.getPurl();
+        if (declaredPurl != null
+                && projectPurl != null
+                && declaredPurl.getVersion() != null
+                && projectPurl.getVersion() != null) {
+            return Objects.equals(projectPurl.getType(), declaredPurl.getType())
+                    && Objects.equals(projectPurl.getNamespace(), declaredPurl.getNamespace())
+                    && Objects.equals(projectPurl.getName(), declaredPurl.getName())
+                    && Objects.equals(projectPurl.getVersion(), declaredPurl.getVersion());
+        }
+
+        final String declaredGroup = trimToNull(declaredRoot.getGroup());
+        if (declaredGroup != null && !declaredGroup.equals(trimToNull(project.getGroup()))) {
+            return false;
+        }
+
+        final String declaredName = trimToNull(declaredRoot.getName());
+        final String projectName = trimToNull(project.getName());
+        if (declaredName == null || projectName == null) {
+            return false;
+        }
+
+        String declaredVersion = trimToNull(declaredRoot.getVersion());
+        final String projectVersion = trimToNull(project.getVersion());
+
+        if (!declaredName.equals(projectName)) {
+            // Some SBOM generators put the tag into the root name and leave the version
+            // empty, for example "prom/prometheus:v3.8.1" for a project prom/prometheus
+            // at version v3.8.1.
+            final String tag = tagSuffix(declaredName, projectName);
+            if (tag == null || (declaredVersion != null && !declaredVersion.equals(tag))) {
+                return false;
+            }
+            declaredVersion = tag;
+        }
+
+        // Projects without a version are exported with a version of "SNAPSHOT",
+        // because CycloneDX requires one.
+        return Objects.equals(declaredVersion, projectVersion)
+                || (projectVersion == null && "SNAPSHOT".equals(declaredVersion));
+    }
+
+    /// Returns the tag of a name shaped like `<projectName>:<tag>`, or `null` when the name is not
+    /// the project name followed by a tag.
+    private static @Nullable String tagSuffix(final String declaredName, final String projectName) {
+        if (!declaredName.startsWith(projectName) || declaredName.length() <= projectName.length() + 1) {
+            return null;
+        }
+        if (declaredName.charAt(projectName.length()) != ':') {
+            return null;
+        }
+        final String tag = declaredName.substring(projectName.length() + 1);
+        // A colon can also separate a host from a port, as in "localhost:5000/app"; a tag contains no slash.
+        return tag.indexOf('/') >= 0 ? null : tag;
+    }
+
+    private static String describeComponent(final org.cyclonedx.model.Component component) {
+        final var description = new StringBuilder();
+        final String name = trimToNull(component.getName());
+        final String version = trimToNull(component.getVersion());
+        description.append(name != null ? name : "(unnamed)");
+        if (version != null) {
+            description.append(' ').append(version);
+        }
+        final String purl = trimToNull(component.getPurl());
+        if (purl != null) {
+            description.append(" (").append(purl).append(')');
+        }
+        return description.toString();
+    }
+
     private record BomRefTarget(org.cyclonedx.model.Component component, boolean isMetadataComponent) {}
 
     private static Map<String, BomRefTarget> indexComponents(final Bom bom) {
@@ -257,32 +364,53 @@ public class CycloneDXVexImporter {
     /// and the description never exceeds [#MAX_DOCUMENT_DESCRIPTION_LENGTH] characters.
     static String describeDocument(final Bom bom) {
         final var description = new StringBuilder("Applied CycloneDX VEX document");
+        appendDocumentIdentity(description, bom);
+        appendDocumentAuthors(description, bom);
+        return abbreviate(description.toString(), MAX_DOCUMENT_DESCRIPTION_LENGTH);
+    }
+
+    /// Describes a VEX document whose declared root does not describe the project, for the audit trail
+    /// of the findings the analyses would otherwise have changed.
+    static String describeSkippedDocument(final Bom bom, final String declaredRoot) {
+        final var description = new StringBuilder("Skipped CycloneDX VEX document");
+        appendDocumentIdentity(description, bom);
+        description
+                .append(": its root component (metadata.component) ")
+                .append(declaredRoot)
+                .append(" does not describe the project");
+        appendDocumentAuthors(description, bom);
+        return abbreviate(description.toString(), MAX_DOCUMENT_DESCRIPTION_LENGTH);
+    }
+
+    private static void appendDocumentIdentity(final StringBuilder description, final Bom bom) {
         final String serialNumber = trimToNull(bom.getSerialNumber());
         if (serialNumber != null) {
             description.append(' ').append(serialNumber);
         }
         description.append(" (version ").append(bom.getVersion()).append(')');
+    }
 
+    private static void appendDocumentAuthors(final StringBuilder description, final Bom bom) {
         final List<String> authors = rankAuthors(bom);
-        if (!authors.isEmpty()) {
-            description.append(". Document authors: ");
-
-            int described = 0;
-            for (final String author : authors.subList(0, Math.min(authors.size(), MAX_DESCRIBED_AUTHORS))) {
-                final String separator = described == 0 ? "" : ", ";
-                final String othersAfterAuthor = describeOthers(authors.size() - described - 1);
-                if (described > 0
-                        && description.length() + separator.length() + author.length() + othersAfterAuthor.length()
-                                > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
-                    break;
-                }
-                description.append(separator).append(author);
-                described++;
-            }
-            description.append(describeOthers(authors.size() - described));
+        if (authors.isEmpty()) {
+            return;
         }
 
-        return abbreviate(description.toString(), MAX_DOCUMENT_DESCRIPTION_LENGTH);
+        description.append(". Document authors: ");
+
+        int described = 0;
+        for (final String author : authors.subList(0, Math.min(authors.size(), MAX_DESCRIBED_AUTHORS))) {
+            final String separator = described == 0 ? "" : ", ";
+            final String othersAfterAuthor = describeOthers(authors.size() - described - 1);
+            if (described > 0
+                    && description.length() + separator.length() + author.length() + othersAfterAuthor.length()
+                            > MAX_DOCUMENT_DESCRIPTION_LENGTH) {
+                break;
+            }
+            description.append(separator).append(author);
+            described++;
+        }
+        description.append(describeOthers(authors.size() - described));
     }
 
     private static List<String> rankAuthors(final Bom bom) {
@@ -324,6 +452,24 @@ public class CycloneDXVexImporter {
             final String documentComment) {
         final MakeAnalysisCommand command = convertToMakeAnalysisCommand(component, vuln, cdxVuln, documentComment);
         useJdbiHandle(qm, handle -> handle.attach(FindingAnalysisDao.class).makeAnalysis(command));
+    }
+
+    /// Leaves a line in the audit trail of a finding whose root-scoped analysis was skipped,
+    /// so the skip is visible to the person who uploaded the document.
+    private void recordSkippedAnalysis(
+            final QueryManager qm, final Component component, final Vulnerability vuln, final String skippedComment) {
+        final MakeAnalysisCommand command = new MakeAnalysisCommand(component.getId(), vuln.getId())
+                .withCommenter(commenter)
+                .withComment(skippedComment);
+        useJdbiHandle(qm, handle -> {
+            final FindingAnalysisDao analysisDao = handle.attach(FindingAnalysisDao.class);
+            final FindingAnalysisDao.AnalysisTrail trail = analysisDao.getTrail(component.getId(), vuln.getId());
+            if (trail != null
+                    && trail.comments().stream().anyMatch(comment -> skippedComment.equals(comment.comment()))) {
+                return;
+            }
+            analysisDao.makeAnalysis(command);
+        });
     }
 
     private MakeAnalysisCommand convertToMakeAnalysisCommand(
